@@ -62,7 +62,10 @@
     "roadmap": "docs/ROADMAP.md",
     "interaction": "docs/INTERACTION.md",
     "behaviors": "docs/BEHAVIORS.md",
-    "contact_walk": "docs/CONTACT_WALK.md"
+    "contact_walk": "docs/CONTACT_WALK.md",
+    "training": "training/README.md",
+    "display_panels": "docs/DISPLAY_PANELS.md",
+    "screen_game": "docs/play/README.md"
   },
   "commands": {
     "preflight": [
@@ -179,10 +182,57 @@
         "whalechan-train",
         "whalechan-audit-data",
         "whalechan-export",
-        "whalechan-evaluate"
+        "whalechan-evaluate",
+        "whalechan-evaluate-suite",
+        "whalechan-inspect-policy",
+        "whalechan-analyze-trajectory"
       ],
       "data_source": "online policy interaction",
-      "default_policy_included": false
+      "default_policy_included": false,
+      "cpu_tools": {
+        "python_min": "3.12",
+        "platforms": ["Windows", "Linux"],
+        "install_command": ["python", "-m", "pip", "install", "./training"],
+        "environment": "separate from the character viewer",
+        "gpu_required": false,
+        "api_key_required": false,
+        "character_assets_required": false,
+        "commands": [
+          "whalechan-evaluate",
+          "whalechan-evaluate-suite",
+          "whalechan-inspect-policy",
+          "whalechan-audit-data",
+          "whalechan-analyze-trajectory"
+        ],
+        "inputs": {
+          "policy_evaluation_and_inspection": "complete compatible exported policy bundle",
+          "data_audit": "training run directory with retained sample records",
+          "trajectory_analysis": "saved native trajectory.json; optional standalone HTML output"
+        },
+        "training_and_export_require": "train extra; see training/README.md"
+      }
+    },
+    "display_panels": {
+      "document": "docs/DISPLAY_PANELS.md",
+      "module": "opendafeiyu.display_panels",
+      "classes": ["RGB565PanelPair", "QuarterTurnPanel"],
+      "dependencies": ["numpy", "Pillow"],
+      "pythonpath": "src",
+      "character_assets_required": false,
+      "api_key_required": false,
+      "hardware_required_for_memory_example": false,
+      "validation": "software framebuffer and virtual SPI replay",
+      "body_control_connected": false
+    },
+    "screen_game": {
+      "document": "docs/play/README.md",
+      "local_entry": "docs/play/index.html",
+      "url": "https://cyanseek.github.io/deepseek-whalechan-robot/play/",
+      "runtime": "modern browser",
+      "network_required": false,
+      "character_assets_required": false,
+      "api_key_required": false,
+      "body_control_connected": false
     }
   }
 }
