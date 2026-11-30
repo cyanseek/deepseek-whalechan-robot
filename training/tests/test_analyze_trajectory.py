@@ -145,7 +145,7 @@ def test_cli_html_is_standalone_and_preserves_json_metrics(tmp_path):
     assert report == analyze_trajectory(path)
     text = html.read_text(encoding="utf8")
     assert report["source_sha256"] in text and "3 帧" in text
-    assert text.count('<svg ') == 4 and '<polyline ' in text
+    assert text.count('<svg ') == 5 and '<polyline ' in text
     assert '<script' not in text and 'src=' not in text and 'href=' not in text
     assert 'not a new rollout or qualification' in text
 
@@ -246,3 +246,54 @@ def test_zero_force_pairs_remain_valid_but_have_no_force_share(tmp_path):
     chart, text = support_chart(tmp_path, [[0., 0.], [0., 0.]])
     assert len(chart.findall('polyline')) == 2
     assert '<td>2 · 不完整 Partial</td><td>0</td><td>0.000</td><td>0.000</td><td>—</td><td>0.0%</td>' in text
+
+
+def stop_chart(tmp_path, samples):
+    import re
+    import xml.etree.ElementTree as ET
+    from whalechan_training.analyze_trajectory import _analyze
+    from whalechan_training.trajectory_html import trajectory_html
+    report, rows = _analyze(save(tmp_path, samples).read_bytes())
+    text = trajectory_html(report, rows, source_name="trajectory.json")
+    charts = [ET.fromstring(svg) for svg in re.findall(r'<svg .*?</svg>', text)]
+    chart = next(svg for svg in charts if 'Stop displacement' in svg.attrib['aria-label'])
+    return chart, text
+
+
+@pytest.mark.parametrize('origin', [(0., 0.), (10., -3.)])
+def test_stop_chart_uses_each_boundary_and_centimetres(tmp_path, origin):
+    samples = [row(8.), row(8.02, 0.), row(8.04, 0.), row(17.), row(17.02, 0.)]
+    xy = [origin, (origin[0]+.03, origin[1]+.04), (origin[0]+.006, origin[1]+.008),
+          (origin[0]+2, origin[1]+1), (origin[0]+2.012, origin[1]+1.016)]
+    for r, point in zip(samples, xy): r['qpos'][:2] = point
+    chart, text = stop_chart(tmp_path, samples)
+    curves = chart.findall('polyline'); assert len(curves) == 2
+    points = [tuple(map(float, pair.split(','))) for curve in curves for pair in curve.attrib['points'].split()]
+    for (x, y), t, distance in zip(points, [8., 8.02, 8.04, 17., 17.02], [0., 5., 1., 0., 2.]):
+        assert x == pytest.approx(66 + t/20*820, abs=.000501)
+        assert y == pytest.approx(16 + (5.4-distance)/5.8*120, abs=.000501)
+    assert '<td>2 · 不完整 Partial</td><td>1.000</td><td>5.000</td>' in text
+    assert '<td>1 · 不完整 Partial</td><td>2.000</td><td>2.000</td>' in text
+    assert 'not distance travelled or foot slip' in text
+
+
+def test_missing_stop_boundary_keeps_drift_unknown_but_keeps_end_speed(tmp_path):
+    chart, text = stop_chart(tmp_path, [row(8.02, 0.), row(8.04, 0.)])
+    assert not chart.findall('polyline') and not chart.findall('circle')
+    assert '<td>2 · 不完整 Partial</td><td>—</td><td>—</td><td>0.030</td><td>0.100</td>' in text
+
+
+def test_stop_curve_breaks_at_gap_and_ignores_nonzero_commands(tmp_path):
+    samples = [row(8.), row(8.02, 0.), row(8.04, 0.), row(8.06, 0.), row(8.1, 0.)]
+    samples[2]['command'] = [0., .1, 0.]
+    chart, text = stop_chart(tmp_path, samples)
+    assert len(chart.findall('polyline')) == 1 and len(chart.findall('circle')) == 2
+    assert '<td>3 · 不完整 Partial</td>' in text
+
+
+def test_stop_boundary_tolerates_native_clock_roundoff(tmp_path):
+    samples = [row(8.+1e-9), row(8.02+1e-9, 0.)]
+    samples[1]['qpos'][0] += .02
+    chart, text = stop_chart(tmp_path, samples)
+    assert len(chart.findall('polyline')) == 1
+    assert '<td>1 · 不完整 Partial</td><td>2.000</td><td>2.000</td>' in text

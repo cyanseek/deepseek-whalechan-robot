@@ -118,7 +118,8 @@ weights or running physics. Match `--start-immediately` to the original run and
 choose a fresh JSON output path. This is offline analysis, not a new rollout or
 motion qualification; see [the commands and input fields](../training/README.md#analyze-an-existing-trajectory-without-rerunning-the-policy).
 Add `--html runs/analysis.html` for standalone speed, tilt, heading and left/right
-sole-force charts with scheduled stop periods and per-period loading statistics.
+sole-force charts, stop displacement in centimetres and per-period statistics.
+Each stop uses its own recorded root XY boundary; missing boundaries remain unknown.
 Sampled loading is not confirmed stepping or balance. The page opens offline
 without JavaScript or extra packages.
 The 78-input/23-action policy runs at

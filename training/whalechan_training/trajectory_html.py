@@ -33,7 +33,7 @@ def _segments(times, values, *, wrapped=False):
     return segments
 
 
-def _chart(title, unit, times, series, *, wrapped=False):
+def _chart(title, unit, times, series, *, wrapped=False, show_missing=True):
     left, top, width, height = 66, 16, 820, 120
     xmin, xmax = min([0., *times]), max([20., *times])
     numbers = [v for _, _, values in series for v in values if v is not None]
@@ -68,7 +68,7 @@ def _chart(title, unit, times, series, *, wrapped=False):
                 svg.append(f'<polyline points="{points}" stroke="{color}" stroke-width="1.6" fill="none"/>')
     svg.append('</svg>')
     missing = sum(v is None for _, _, values in series for v in values)
-    note = f' · 缺失/无效值 Missing/invalid: {missing}' if missing else ''
+    note = f' · 缺失/无效值 Missing/invalid: {missing}' if missing and show_missing else ''
     if not numbers:
         note += ' · 无有效采样 No valid samples'
     return (f'<section><h2>{escape(title)} <small>{escape(unit)}</small></h2>'
@@ -99,8 +99,32 @@ def trajectory_html(report, rows, *, source_name):
     charts += _chart('双脚法向力 / Sole normal forces', 'N', times,
                      [('左脚 Left', '#126eaa', [pair[0] for pair in forces]),
                       ('右脚 Right', '#d37b2d', [pair[1] for pair in forces])])
+    drift = [None] * len(rows)
+    for window in report['stop_windows']:
+        start, end = window['command_s'], window['window_end_s']
+        boundary = next((r for r in rows if abs(r['t'] - start) < 1e-7), None)
+        if boundary is None:
+            continue
+        for i, row in enumerate(rows):
+            if row is boundary:
+                drift[i] = 0.
+            elif start + 1e-7 < row['t'] <= end + 1e-7 and all(v == 0 for v in row['command']):
+                drift[i] = 100 * math.hypot(row['qpos'][0] - boundary['qpos'][0],
+                                          row['qpos'][1] - boundary['qpos'][1])
+    # Walking periods have no stop-displacement series, not missing samples.
+    charts += _chart('停止后的水平位移 / Stop displacement', 'cm', times,
+                     [('相对本次停止起点 Displacement from stop boundary', '#126eaa', drift)],
+                     show_missing=False)
     def fmt(value): return '—' if value is None else f'{value:.3f}'
     def pct(value): return '—' if value is None else f'{value:.1%}'
+    def cm(value): return fmt(None if value is None else value * 100)
+    stops = []
+    for w in report['stop_windows']:
+        state = '完整 Complete' if w['complete'] else '不完整 Partial'
+        stops.append(f'<tr><td>{w["command_s"]:g}–{w["window_end_s"]:g}s</td>'
+                     f'<td>{w["samples"]} · {state}</td><td>{cm(w["net_drift_m"])}</td>'
+                     f'<td>{cm(w["peak_drift_m"])}</td><td>{fmt(w["end_horizontal_speed_m_s"])}</td>'
+                     f'<td>{fmt(w["end_angular_speed_rad_s"])}</td></tr>')
     table = []
     for w in report['posture_windows']:
         state = '完整 Complete' if w['complete'] else '不完整 Partial'
@@ -146,5 +170,10 @@ th{{font-size:12px;color:#63758b}}@media(max-width:600px){{main{{padding:16px 10
 <tbody>{''.join(support)}</tbody></table></div>
 <p class="muted">双脚承重比例为两脚均严格大于0.3 N的采样占比；平均力和左受力占比包含阈值以下的力。Both loaded: fraction of samples with each sole &gt;0.3 N; means and force share include sub-threshold forces.</p>
 <p class="muted">无效力对在两条曲线上同时断开；对应时段的承重统计留空。采样比例不代表接触时长、确认迈步或平衡。Invalid force pairs break both curves and leave period statistics unavailable; sampled loading is not contact duration, confirmed steps or balance.</p></section>
+<section><h2>停止记录 / Stop periods</h2><div class="scroll"><table>
+<thead><tr><th>时段 Period</th><th>采样 Samples</th><th>末帧位移 End cm</th><th>采样峰值 Peak cm</th><th>末帧水平速度 End speed m/s</th><th>末帧角速度 End angular rad/s</th></tr></thead>
+<tbody>{''.join(stops)}</tbody></table></div>
+<p class="muted">位移以8秒、17秒各自的基座世界XY为起点，只绘制停止段零指令采样；缺少起点则留空，不用第一帧代替。Displacement uses each 8s/17s root XY boundary and zero-command samples; a missing boundary stays unknown.</p>
+<p class="muted">这是到停止起点的直线距离，不是累计路程或足滑；不完整记录的末帧值只对应最后已录制状态。This is distance from the stop boundary, not distance travelled or foot slip; partial records end at their last available sample.</p></section>
 <p class="muted">Source SHA-256 <code>{escape(report['source_sha256'])}</code></p>
 </main></html>'''
