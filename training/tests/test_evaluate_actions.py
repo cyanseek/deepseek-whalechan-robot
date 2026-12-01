@@ -67,9 +67,62 @@ def native_bundle(tmp_path):
     c = dict(joints=["left", "right"], action_joint_names=["left", "right"],
              qpos0=model.qpos0.tolist(), qpos=model.qpos0.tolist(), joint_home=[0., 0.],
              kp=[3., 3.], kd=[.1, .1], caps=[.5, .5],
-             action_offset=[0., 0.], action_scale=[.1, .1])
+             action_offset=[0., 0.], action_scale=[.1, .1], policy_dt=.02, delay_steps=2)
     (bundle / "contract.json").write_text(json.dumps(c))
     return bundle
+
+
+def timing_bundle(tmp_path, case):
+    bundle = native_bundle(tmp_path)
+    contract_path = bundle / "contract.json"
+    contract = json.loads(contract_path.read_text())
+    if case in ("slow_physics", "fast_physics"):
+        # Only compiled runtime options change; XML still says .001 seconds.
+        model = mujoco.MjModel.from_xml_string((bundle / "model.xml").read_text())
+        model.opt.timestep = .002 if case == "slow_physics" else .0005
+        data = np.empty(mujoco.mj_sizeModel(model), dtype=np.uint8)
+        mujoco.mj_saveModel(model, buffer=data)
+        (bundle / "model.mjb").write_bytes(data.tobytes())
+    elif case == "policy_rate":
+        contract["policy_dt"] = .01
+    elif case == "delay":
+        contract["delay_steps"] = 0
+    elif case.startswith("missing_"):
+        del contract[case.removeprefix("missing_")]
+    contract_path.write_text(json.dumps(contract))
+    node = helper.make_node("Constant", [], ["actions"],
+        value=helper.make_tensor("zero", TensorProto.FLOAT, [1, 2], [0., 0.]))
+    graph = helper.make_graph([node], "timing-fixture",
+        [helper.make_tensor_value_info("obs", TensorProto.FLOAT, [1, 15])],
+        [helper.make_tensor_value_info("actions", TensorProto.FLOAT, [1, 2])])
+    onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)],
+                               ir_version=10), bundle / "policy.onnx")
+    seal(bundle)
+    return bundle
+
+
+@pytest.mark.parametrize("case,match", [
+    ("slow_physics", "model timestep"), ("fast_physics", "model timestep"),
+    ("policy_rate", "policy_dt"), ("delay", "delay_steps"),
+    ("missing_policy_dt", "policy_dt"), ("missing_delay_steps", "delay_steps"),
+])
+def test_native_runtime_rejects_incompatible_timing(tmp_path, monkeypatch, case, match):
+    monkeypatch.chdir(tmp_path)
+    bundle = timing_bundle(tmp_path, case)
+    before = {p.name: p.read_bytes() for p in bundle.iterdir()}
+    with pytest.raises(ValueError, match=match):
+        Runtime(bundle)
+    assert {p.name: p.read_bytes() for p in bundle.iterdir()} == before
+
+
+def test_matching_timing_keeps_two_motor_ticks_of_delay(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    r = Runtime(timing_bundle(tmp_path, "matching"))
+    target = np.array([.1, -.1])
+    for tick in range(20):
+        r.integrate(target)
+        np.testing.assert_array_equal(r.d.ctrl, [0., 0.] if tick < 2 else target)
+    assert r.d.time == pytest.approx(.02)
 
 
 @pytest.mark.parametrize("after_one_tick", [False, True])

@@ -154,6 +154,15 @@ ONNX调用必须返回且只返回一个 `[1, 动作数]` 张量。空批次、�
 哈希保留，首步失败则保存空轨迹；不推进失败步的物理或动作历史。三场套件将其
 记为执行错误并继续其他场景。
 
+The native evaluator checks the compiled model's 1 ms physics timestep, the
+contract's 20 ms policy period and its two motor-tick command delay before
+initializing state or inference. Missing or different timing requires a matching
+runtime; the evaluator does not rescale the model or substitute default timing.
+
+原生评估器在初始化状态或推理前检查编译模型的1毫秒物理步长、合约的20毫秒
+策略周期和2个电机步的指令延迟。缺失或不匹配时须使用对应运行时，不自动修改
+模型或补默认值。策略包哈希一致并不表示它适用于相同的控制时序。
+
 Run all three 20-second cases with a single command:
 
 ```bash

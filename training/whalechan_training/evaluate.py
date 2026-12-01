@@ -32,6 +32,16 @@ class Runtime:
         self.bundle = verify(self.run)
         self.c = json.loads((self.run / "contract.json").read_text())
         self.m = load_model(self.run)
+        # This evaluator's schedule, delay queue and slip integration use fixed
+        # rates. A sealed bundle may still target a different control runtime.
+        if not np.isclose(self.m.opt.timestep, .001, atol=1e-12, rtol=0):
+            raise ValueError("Unsupported model timestep: expected 0.001 s; use the matching runtime")
+        policy_dt = self.c.get("policy_dt")
+        if (type(policy_dt) not in (int, float)
+                or not np.isclose(policy_dt, .02, atol=1e-12, rtol=0)):
+            raise ValueError("Unsupported policy_dt: expected 0.02 s; use the matching runtime")
+        if type(self.c.get("delay_steps")) is not int or self.c["delay_steps"] != 2:
+            raise ValueError("Unsupported delay_steps: expected 2 motor ticks; use the matching runtime")
         self.d = mujoco.MjData(self.m)
         c = self.c
         m = self.m
