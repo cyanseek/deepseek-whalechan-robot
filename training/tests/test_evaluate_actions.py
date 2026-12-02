@@ -10,6 +10,7 @@ from onnx import TensorProto, helper
 from whalechan_training import evaluate
 from whalechan_training.bundle import seal
 from whalechan_training.evaluate import Runtime
+from whalechan_training.policy_io import OBSERVATION_ORDER, PolicyIO
 
 
 def runtime():
@@ -67,12 +68,13 @@ def native_bundle(tmp_path):
     c = dict(joints=["left", "right"], action_joint_names=["left", "right"],
              qpos0=model.qpos0.tolist(), qpos=model.qpos0.tolist(), joint_home=[0., 0.],
              kp=[3., 3.], kd=[.1, .1], caps=[.5, .5],
-             action_offset=[0., 0.], action_scale=[.1, .1], policy_dt=.02, delay_steps=2)
+             action_offset=[0., 0.], action_scale=[.1, .1], policy_dt=.02, delay_steps=2,
+             observation_order=OBSERVATION_ORDER)
     (bundle / "contract.json").write_text(json.dumps(c))
     return bundle
 
 
-def timing_bundle(tmp_path, case):
+def timing_bundle(tmp_path, case, *, contract_changes=None):
     bundle = native_bundle(tmp_path)
     contract_path = bundle / "contract.json"
     contract = json.loads(contract_path.read_text())
@@ -89,6 +91,7 @@ def timing_bundle(tmp_path, case):
         contract["delay_steps"] = 0
     elif case.startswith("missing_"):
         del contract[case.removeprefix("missing_")]
+    contract.update(contract_changes or {})
     contract_path.write_text(json.dumps(contract))
     node = helper.make_node("Constant", [], ["actions"],
         value=helper.make_tensor("zero", TensorProto.FLOAT, [1, 2], [0., 0.]))
@@ -123,6 +126,48 @@ def test_matching_timing_keeps_two_motor_ticks_of_delay(tmp_path, monkeypatch):
         r.integrate(target)
         np.testing.assert_array_equal(r.d.ctrl, [0., 0.] if tick < 2 else target)
     assert r.d.time == pytest.approx(.02)
+
+
+@pytest.mark.parametrize("change,match", [
+    ({"observation_order": ["projected_gravity", "base_ang_vel", "joint_pos",
+                            "joint_vel", "actions", "command"]}, "observation layout"),
+    ({"actor_dim": 18}, "observation layout"),
+    ({"action_joint_names": ["left", "left"]}, "one-to-one"),
+    ({"action_scale": [.1]}, "Action scale"),
+    ({"joint_home": [.1]}, "Joint home"),
+    ({"action_offset": [float("nan"), 0.]}, "Action offset"),
+])
+def test_native_runtime_uses_shared_policy_contract_checks(tmp_path, monkeypatch, change, match):
+    monkeypatch.chdir(tmp_path)
+    bundle = timing_bundle(tmp_path, "matching", contract_changes=change)
+    with pytest.raises(ValueError, match=match):
+        Runtime(bundle)
+
+
+@pytest.mark.parametrize("reverse_actions", [False, True])
+def test_native_observations_and_targets_match_sensor_adapter(tmp_path, monkeypatch, reverse_actions):
+    monkeypatch.chdir(tmp_path)
+    changes = dict(joint_home=[.1, -.2], action_offset=[.05, -.1], action_scale=[.1, .2])
+    if reverse_actions:
+        changes['action_joint_names'] = ['right', 'left']
+    r = Runtime(timing_bundle(tmp_path, "matching", contract_changes=changes))
+    adapter = PolicyIO(r.c)
+    r.d.qvel[3:6] = [.2, -.1, .3]
+    r.d.qvel[r.vids] = [.02, -.03]
+    mujoco.mj_forward(r.m, r.d)
+    command = [.05, -.02, .1]
+    for action in ([4., -2.], [-.25, .5]):
+        rotation = r.d.xmat[r.base].reshape(3, 3)
+        velocity = np.zeros(6)
+        mujoco.mj_objectVelocity(r.m, r.d, mujoco.mjtObj.mjOBJ_BODY, r.base, velocity, 0)
+        expected = adapter.observe(gyro_body=rotation.T @ velocity[:3], gravity_body=-rotation[2],
+            joint_position=dict(zip(r.names, r.d.qpos[r.qids])),
+            joint_velocity=dict(zip(r.names, r.d.qvel[r.vids])), command=command)
+        np.testing.assert_array_equal(r.obs(command), expected)
+        named_targets = adapter.targets(action)
+        target = r.targets(action)
+        np.testing.assert_array_equal(target, [named_targets[name] for name in r.motornames])
+        for _ in range(20): r.integrate(target)
 
 
 @pytest.mark.parametrize("after_one_tick", [False, True])

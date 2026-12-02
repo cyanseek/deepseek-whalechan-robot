@@ -12,6 +12,7 @@ if __package__:
     from .speed_metrics import walking_speed_windows
     from .support_metrics import support_windows
     from .posture_metrics import posture_windows
+    from .policy_io import PolicyIO
 else:
     from footsteps import FootstepTracker
     from bundle import load_model, verify
@@ -19,6 +20,7 @@ else:
     from speed_metrics import walking_speed_windows
     from support_metrics import support_windows
     from posture_metrics import posture_windows
+    from policy_io import PolicyIO
 
 
 def torque(target, q, qd, kp, kd, caps):
@@ -31,6 +33,9 @@ class Runtime:
         self.run = Path(run)
         self.bundle = verify(self.run)
         self.c = json.loads((self.run / "contract.json").read_text())
+        # Reuse the sensor adapter's contract checks: equal vector width alone
+        # does not establish observation meaning or a one-to-one joint mapping.
+        policy_io = PolicyIO(self.c)
         self.m = load_model(self.run)
         # This evaluator's schedule, delay queue and slip integration use fixed
         # rates. A sealed bundle may still target a different control runtime.
@@ -56,7 +61,7 @@ class Runtime:
         d.qpos[:7] = c["qpos"][:7]
         d.qpos[self.qids] = c["joint_home"]
         mujoco.mj_forward(m, d)
-        self.home = np.array(c["joint_home"])
+        self.home = policy_io.home
         self.base = m.body("robot/base").id
         self.motornames = [
             m.joint(int(j)).name.split("/")[-1] for j in m.actuator_trnid[:, 0]
@@ -71,9 +76,9 @@ class Runtime:
         self.action_to_motor = [
             c["action_joint_names"].index(s) for s in self.motornames
         ]
-        self.offset = np.array(c["action_offset"])
-        self.scale = np.array(c["action_scale"])
-        self.previous = np.zeros(len(self.names))
+        self.offset = policy_io.offset
+        self.scale = policy_io.scale
+        self.previous = policy_io.previous
         self.delay = deque([np.zeros(m.nu), np.zeros(m.nu)], maxlen=2)
         self.feet = [m.geom("robot/" + s + "_sole").id for s in ("left", "right")]
         self.floor = [

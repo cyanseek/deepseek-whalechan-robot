@@ -163,6 +163,16 @@ runtime; the evaluator does not rescale the model or substitute default timing.
 策略周期和2个电机步的指令延迟。缺失或不匹配时须使用对应运行时，不自动修改
 模型或补默认值。策略包哈希一致并不表示它适用于相同的控制时序。
 
+The evaluator also uses `PolicyIO`'s contract checks before loading the model:
+the recorded observation order, optional actor width, joint/action names and
+finite home/offset/scale vectors must match the sensor adapter. Equal ONNX input
+width alone does not establish field meaning. Valid, different joint and action
+orders remain supported through their named mapping.
+
+评估器在加载模型前复用`PolicyIO`的合约检查：观测顺序、可选actor维度、关节/动作
+名称及有限的home/offset/scale向量须符合传感器适配器要求。ONNX输入维度相同
+不代表字段含义相同；合法的关节与动作不同顺序仍按名称映射。
+
 Run all three 20-second cases with a single command:
 
 ```bash
