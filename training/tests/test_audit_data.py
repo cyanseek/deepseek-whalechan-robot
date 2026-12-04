@@ -165,3 +165,68 @@ def test_cli_reads_contract_and_preserves_existing_output(tmp_path):
     repeated = subprocess.run(command, capture_output=True, text=True)
     assert repeated.returncode != 0
     assert output.read_bytes() == before
+
+
+def add_outcomes(directory, replacement=None):
+    path = directory / "on-policy-samples.npz"
+    with np.load(path) as data:
+        arrays = {name: data[name] for name in data.files}
+    sample_shape = arrays["actor"].shape[:-1]
+    arrays.update(
+        next_actor=arrays["actor"].copy(),
+        reward=np.ones(sample_shape, dtype=np.float32),
+        done=np.zeros(sample_shape, dtype=bool),
+        time_out=np.zeros(sample_shape, dtype=bool),
+    )
+    if replacement:
+        arrays.update(replacement)
+    np.savez(path, **arrays)
+
+
+@pytest.mark.parametrize("dimensions", [(78, 81, 23), (124, 150, 23), (147, 150, 23)])
+def test_recorded_transition_outcomes_match_actor_samples(tmp_path, dimensions):
+    samples(tmp_path, [[0, 0, 0], [.05, 0, 0]], dimensions=dimensions)
+    contract(tmp_path, *dimensions)
+    before = audit(tmp_path)
+    add_outcomes(tmp_path)
+    assert audit(tmp_path) == before
+
+
+@pytest.mark.parametrize("field,shape,error", [
+    ("next_actor", (1, 2, 78), "dimension:next_actor"),
+    ("next_actor", (1, 1, 124), "sample shape:next_actor"),
+    ("next_actor", (), "dimension:next_actor"),
+    ("reward", (1, 1), "sample shape:reward"),
+    ("reward", (1, 2, 1), "sample shape:reward"),
+    ("done", (2,), "sample shape:done"),
+    ("done", (), "sample shape:done"),
+    ("time_out", (1, 3), "sample shape:time_out"),
+])
+def test_misaligned_transition_outcomes_fail_audit(tmp_path, field, shape, error):
+    samples(tmp_path, [[0, 0, 0], [.05, 0, 0]], dimensions=(124, 150, 23))
+    contract(tmp_path)
+    add_outcomes(tmp_path, {field: np.zeros(shape, dtype=np.float32)})
+    report = audit(tmp_path)
+    assert not report["passed"]
+    assert error in report["errors"]
+    # The valid pre-step command evidence is still available on failure.
+    assert report["sampled_transitions"] == 2
+    assert report["sampled_zero_fraction"] == .5
+    assert report["whole_run_zero_fraction"] == .2
+
+
+def test_cli_retains_misaligned_outcome_report_and_original_data(tmp_path):
+    samples(tmp_path, [[0, 0, 0], [.05, 0, 0]])
+    add_outcomes(tmp_path, {"next_actor": np.zeros((1, 2, 77))})
+    source = tmp_path / "on-policy-samples.npz"
+    original = source.read_bytes()
+    output = tmp_path / "audit.json"
+    result = subprocess.run(
+        [sys.executable, "-m", "whalechan_training.audit_data", str(tmp_path), "--out", str(output)],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    report = json.loads(output.read_text())
+    assert not report["passed"]
+    assert report["errors"] == ["dimension:next_actor"]
+    assert source.read_bytes() == original

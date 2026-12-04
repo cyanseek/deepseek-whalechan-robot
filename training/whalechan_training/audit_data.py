@@ -50,6 +50,18 @@ def audit(run: Path) -> dict:
                 errors.append("dimension:" + name)
             if data[name].shape[:-1] != data["actor"].shape[:-1]:
                 errors.append("sample shape:" + name)
+        # Older archives may contain only pre-step observations and actions.
+        # Recorded outcomes must refer to those same samples, without broadcasting.
+        sample_shape = data["actor"].shape[:-1]
+        if "next_actor" in data:
+            next_actor = data["next_actor"]
+            if next_actor.ndim == 0 or next_actor.shape[-1] != dimensions["actor"]:
+                errors.append("dimension:next_actor")
+            if next_actor.shape[:-1] != sample_shape:
+                errors.append("sample shape:next_actor")
+        for name in ("reward", "done", "time_out"):
+            if name in data and data[name].shape != sample_shape:
+                errors.append("sample shape:" + name)
         command = data["actor"][..., -3:]
         standing = (command == 0).all(axis=-1)
         forward_only = (command[..., 1:] == 0).all(axis=-1)

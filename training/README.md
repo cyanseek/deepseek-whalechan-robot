@@ -400,6 +400,13 @@ The report states the expected widths and their source, checks both sampled and
 applied actions, and rejects sample-shape mismatches before clipping comparison.
 Incomplete or invalid dimension metadata is an error, not a legacy fallback.
 
+When recorded, `next_actor` must have the same actor width and sample axes;
+`reward`, `done` and `time_out` must each contain one scalar per actor sample.
+Mismatched outcomes fail the audit, retain the command statistics in the report,
+and give CLI exit status 1. Older observation/action-only archives remain usable;
+absent outcome fields are not validated. After `done`, `next_actor` is a reset
+observation, so its values need not equal the preceding actor observation.
+
 Command coverage, finite-value and clipping checks apply to the retained sample;
 whole-run counters are reported separately. A passing data audit checks recording
 integrity. Walking and stopping are evaluated with the independent CPU scenarios.
@@ -411,6 +418,11 @@ contract does not change the policy runtime's supported observation layout.
 采样动作与执行动作都检查维度和样本形状，避免数组广播掩盖记录错位。残缺或无效的
 维度定义会报错。检查针对保留样本，全程计数单列；行走和停止能力仍由独立物理评估
 确认。请使用新的报告文件名；数据检查支持扩展维度不等于策略运行时自动支持新接口。
+
+若记录含 `next_actor`，其观测宽度和样本轴须与 actor 对齐；`reward`、`done`、
+`time_out` 各对应每个样本的一个标量。错位时审计不通过，报告仍保留指令统计，
+命令退出码为 1。旧版仅含观测/动作的记录仍可使用，缺省的结果字段不作验证。
+`done` 后的 `next_actor` 是重置观测，不要求数值等于前一步 actor。
 
 ### Inspect the simulation-to-hardware interface
 
