@@ -78,14 +78,20 @@ def audit(run: Path) -> dict:
             errors.append("action clipping mismatch")
         if stats["command_observation_mismatch"] or stats["nonfinite_next_actor"]:
             errors.append("whole-run observation integrity")
+        sampled_transitions = int(np.prod(sample_shape))
+        if sampled_transitions == 0:
+            errors.append("empty samples")
+        if stats["transitions"] <= 0:
+            errors.append("nonpositive total transitions")
         result = {
             "expected_dimensions": dimensions,
             "dimension_source": source,
-            "sampled_transitions": int(np.prod(data["actor"].shape[:-1])),
+            "sampled_transitions": sampled_transitions,
             "total_transitions": int(stats["transitions"]),
-            "sampled_zero_fraction": float(standing.mean()),
+            "sampled_zero_fraction": float(standing.mean()) if sampled_transitions else None,
             "sampled_invalid_command_count": int((~(standing | walking)).sum()),
-            "whole_run_zero_fraction": stats["zero_command"] / stats["transitions"],
+            "whole_run_zero_fraction": stats["zero_command"] / stats["transitions"]
+            if stats["transitions"] > 0 else None,
             "sampled_forward_range": [float(speeds.min()), float(speeds.max())]
             if speeds.size
             else None,

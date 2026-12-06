@@ -230,3 +230,62 @@ def test_cli_retains_misaligned_outcome_report_and_original_data(tmp_path):
     assert not report["passed"]
     assert report["errors"] == ["dimension:next_actor"]
     assert source.read_bytes() == original
+
+
+def empty_samples(directory, axes):
+    np.savez(directory / "on-policy-samples.npz", **{
+        name: np.zeros((*axes, width), dtype=np.float32)
+        for name, width in [("actor", 78), ("critic", 81),
+                            ("action_sampled", 23), ("action_applied", 23)]
+    })
+
+
+@pytest.mark.parametrize("axes", [(0, 4), (1, 0), (0, 0)])
+def test_empty_retained_samples_are_not_a_passing_audit(tmp_path, axes):
+    samples(tmp_path, [[0, 0, 0]])
+    empty_samples(tmp_path, axes)
+    report = audit(tmp_path)
+    assert not report["passed"]
+    assert "empty samples" in report["errors"]
+    assert report["sampled_transitions"] == 0
+    assert report["sampled_zero_fraction"] is None
+    assert report["sampled_forward_range"] is None
+    assert report["whole_run_zero_fraction"] == .2
+    json.dumps(report, allow_nan=False)
+
+
+@pytest.mark.parametrize("total", [0, -1])
+@pytest.mark.parametrize("empty", [False, True])
+def test_nonpositive_run_count_retains_available_sample_evidence(tmp_path, total, empty):
+    samples(tmp_path, [[0, 0, 0], [.05, 0, 0]])
+    if empty:
+        empty_samples(tmp_path, (0, 4))
+    path = tmp_path / "data-summary.json"
+    stats = json.loads(path.read_text())
+    stats.update(transitions=total, zero_command=0)
+    path.write_text(json.dumps(stats))
+    report = audit(tmp_path)
+    assert not report["passed"]
+    assert "nonpositive total transitions" in report["errors"]
+    assert report["total_transitions"] == total
+    assert report["whole_run_zero_fraction"] is None
+    assert report["sampled_zero_fraction"] == (None if empty else .5)
+    json.dumps(report, allow_nan=False)
+
+
+def test_cli_saves_empty_sample_failure_as_standard_json(tmp_path):
+    samples(tmp_path, [[0, 0, 0]])
+    empty_samples(tmp_path, (0, 4))
+    source = tmp_path / "on-policy-samples.npz"
+    before = source.read_bytes()
+    output = tmp_path / "audit.json"
+    result = subprocess.run(
+        [sys.executable, "-m", "whalechan_training.audit_data", str(tmp_path), "--out", str(output)],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    def reject_constant(value):
+        raise AssertionError("Non-standard JSON constant: " + value)
+    report = json.loads(output.read_text(), parse_constant=reject_constant)
+    assert not report["passed"] and report["sampled_zero_fraction"] is None
+    assert source.read_bytes() == before

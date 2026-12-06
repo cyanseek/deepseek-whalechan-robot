@@ -407,6 +407,10 @@ and give CLI exit status 1. Older observation/action-only archives remain usable
 absent outcome fields are not validated. After `done`, `next_actor` is a reset
 observation, so its values need not equal the preceding actor observation.
 
+An empty retained sample or a nonpositive whole-run transition count fails the
+audit with CLI exit status 1. Its unavailable zero-command fraction is `null`;
+available sample or whole-run statistics are still retained in the report.
+
 Command coverage, finite-value and clipping checks apply to the retained sample;
 whole-run counters are reported separately. A passing data audit checks recording
 integrity. Walking and stopping are evaluated with the independent CPU scenarios.
@@ -423,6 +427,9 @@ contract does not change the policy runtime's supported observation layout.
 `time_out` 各对应每个样本的一个标量。错位时审计不通过，报告仍保留指令统计，
 命令退出码为 1。旧版仅含观测/动作的记录仍可使用，缺省的结果字段不作验证。
 `done` 后的 `next_actor` 是重置观测，不要求数值等于前一步 actor。
+
+保留样本为空或整轮转移计数不大于零时，审计不通过，命令退出码为 1。
+对应无法计算的零指令比例为 `null`；仍可计算的样本或整轮统计继续保留。
 
 ### Inspect the simulation-to-hardware interface
 
