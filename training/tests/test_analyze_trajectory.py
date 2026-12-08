@@ -297,3 +297,50 @@ def test_stop_boundary_tolerates_native_clock_roundoff(tmp_path):
     chart, text = stop_chart(tmp_path, samples)
     assert len(chart.findall('polyline')) == 1
     assert '<td>1 · 不完整 Partial</td><td>2.000</td><td>2.000</td>' in text
+
+
+def speed_table(tmp_path, samples, *, immediate=False):
+    import re
+    import xml.etree.ElementTree as ET
+    from whalechan_training.analyze_trajectory import _analyze
+    from whalechan_training.trajectory_html import trajectory_html
+    report, rows = _analyze(save(tmp_path, samples).read_bytes(), start_immediately=immediate)
+    text = trajectory_html(report, rows, source_name="trajectory.json")
+    section = text.split('<h2>分段行走速度 / Walking speed by period</h2>', 1)[1]
+    table = ET.fromstring(re.search(r'<tbody>.*?</tbody>', section).group())
+    return [[td.text for td in tr] for tr in table], text
+
+
+def test_speed_table_exposes_tracking_error_even_when_means_match(tmp_path):
+    samples = [dict(row(2.02 + i * .02), speed_m_s=v)
+               for i, v in enumerate([-.01, .07, .09])]
+    table, text = speed_table(tmp_path, samples)
+    assert table[0][:3] == ['2–8s', '3 · 不完整 Partial', '0']
+    assert [float(v) for v in table[0][3:]] == pytest.approx([.05, .05, 0., .04, .043])
+    assert table[1] == ['11–17s', '0 · 不完整 Partial', '0', *['—'] * 5]
+    assert 'Measured − command' in text and 'RMSE m/s' in text
+
+
+@pytest.mark.parametrize('invalid', [float('nan'), float('inf')])
+def test_speed_table_keeps_invalid_values_unavailable(tmp_path, invalid):
+    table, _ = speed_table(tmp_path, [row(), dict(row(2.04), speed_m_s=invalid)])
+    assert table[0] == ['2–8s', '2 · 不完整 Partial', '1', *['—'] * 5]
+
+
+def test_speed_table_keeps_zero_measured_speed_valid(tmp_path):
+    table, _ = speed_table(tmp_path, [dict(row(), speed_m_s=0.)])
+    assert table[0][2:] == ['0', '0.050', '0.000', '-0.050', '0.050', '0.050']
+
+
+@pytest.mark.parametrize('immediate', [False, True])
+def test_speed_table_uses_actual_schedule_and_preserves_gaps(tmp_path, immediate):
+    start = 0 if immediate else 2
+    samples = [row(start + i * .02) for i in range(1, (8-start)*50 + 1)]
+    samples += [row(11 + i * .02) for i in range(1, 301)]
+    table, _ = speed_table(tmp_path, samples, immediate=immediate)
+    assert table[0][:2] == [f'{start}–8s', f'{(8-start)*50} · 完整 Complete']
+    assert table[1][:2] == ['11–17s', '300 · 完整 Complete']
+    samples.pop(10)
+    partial, _ = speed_table(tmp_path, samples, immediate=immediate)
+    assert partial[0][1] == f'{(8-start)*50-1} · 不完整 Partial'
+    assert partial[0][2:] == table[0][2:]

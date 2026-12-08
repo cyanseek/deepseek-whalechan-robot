@@ -118,6 +118,14 @@ def trajectory_html(report, rows, *, source_name):
     def fmt(value): return '—' if value is None else f'{value:.3f}'
     def pct(value): return '—' if value is None else f'{value:.1%}'
     def cm(value): return fmt(None if value is None else value * 100)
+    walking = []
+    for w in report['walking_speed_windows']:
+        state = '完整 Complete' if w['complete'] else '不完整 Partial'
+        values = ''.join(f'<td>{fmt(w[key])}</td>' for key in
+                         ('mean_command_m_s', 'mean_forward_speed_m_s',
+                          'mean_error_m_s', 'mae_m_s', 'rmse_m_s'))
+        walking.append(f'<tr><td>{w["command_s"]:g}–{w["window_end_s"]:g}s</td>'
+                       f'<td>{w["samples"]} · {state}</td><td>{w["invalid_samples"]}</td>{values}</tr>')
     stops = []
     for w in report['stop_windows']:
         state = '完整 Complete' if w['complete'] else '不完整 Partial'
@@ -161,7 +169,12 @@ th{{font-size:12px;color:#63758b}}@media(max-width:600px){{main{{padding:16px 10
 <p>{escape(source_name)} · {report['recorded_samples']} 帧 / recorded samples · 初始等待 / initial stand: {report['initial_stand_s']}s</p>
 <p class="muted">离线记录分析，不是新仿真或步态验收。Offline analysis, not a new rollout or qualification.</p>
 <p class="muted">绿色背景为预定停止时段；缺帧、无效值和偏航角度跨界处断线，不补帧。Green: scheduled stops; gaps, invalid values and heading wraps break the curves.</p>
-{charts}<section><h2>分段姿态 / Posture by period</h2><div class="scroll"><table>
+{charts}<section><h2>分段行走速度 / Walking speed by period</h2><div class="scroll"><table>
+<thead><tr><th>时段 Period</th><th>采样 Samples</th><th>无效 Invalid</th><th>平均指令 Command m/s</th><th>平均实测 Measured m/s</th><th>平均偏差 Bias m/s</th><th>平均绝对误差 MAE m/s</th><th>均方根误差 RMSE m/s</th></tr></thead>
+<tbody>{''.join(walking)}</tbody></table></div>
+<p class="muted">偏差为机身前向实测速度减指令速度；均值相近仍可能存在逐步误差。Measured − command; matching means can still hide tracking error.</p>
+<p class="muted">统计对已录制的50 Hz采样等权计算，包含起步过渡；缺帧保留不完整标记，无效速度使该时段统计留空。Equal-weight recorded 50 Hz samples include startup; gaps remain partial and invalid speeds leave period statistics unavailable.</p></section>
+<section><h2>分段姿态 / Posture by period</h2><div class="scroll"><table>
 <thead><tr><th>时段 Period</th><th>采样 Samples</th><th>无效 Invalid</th><th>采样最大倾斜 Peak tilt °</th><th>末帧偏航 Final heading °</th></tr></thead>
 <tbody>{''.join(table)}</tbody></table></div>
 <p class="muted">完整表示采样齐全，不代表平衡达标。50 Hz采样峰值可能漏掉帧间峰值。Complete means recording coverage, not balance; 50 Hz peaks may miss between-frame peaks.</p></section>

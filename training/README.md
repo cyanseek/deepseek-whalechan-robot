@@ -302,6 +302,11 @@ heading wraps; they do not interpolate missing evidence. The page uses inline
 SVG with no JavaScript, external resources or additional dependencies. HTML and
 JSON use the same parsed input and SHA-256; choose distinct, new output paths.
 The charts are recorded diagnostics, not a new simulation or gait acceptance.
+The walking-speed table shows mean command and measured body-forward speed,
+signed bias (measured minus command), MAE and RMSE in m/s for each walking period.
+Similar means can hide large tracking errors, so compare the error columns too.
+The table retains sample/invalid counts and incomplete coverage; a period with
+invalid speed values has unavailable statistics rather than a zero error.
 The sole-loading table shows mean left/right force, left force share and the
 fraction of samples with both soles strictly above 0.3 N. Invalid force pairs
 break both curves and leave the affected period's loading statistics unavailable.
@@ -316,6 +321,9 @@ retain their available endpoints and recording-coverage label.
 绿色背景表示预定停止时段；缺帧、无效值、乱序和偏航角度跨界处断线，不补帧。
 页面内嵌SVG，无JavaScript、外部资源或额外依赖。HTML与JSON使用同一次解析的
 轨迹及来源哈希，两个输出须使用不同的新路径；图表不代表新仿真或步态验收。
+分段行走速度表显示平均指令、机身前向实测速度、实测减指令的平均偏差、MAE与RMSE，
+单位均为m/s。平均速度接近仍可能逐步偏离，请同时查看误差列。采样数、无效数及
+不完整标记保留；出现无效速度的时段统计留空，不当作零误差。
 足底承重表显示左右平均力、左受力占比，以及双脚均严格大于0.3 N的采样占比。
 无效力对使两条曲线同时断开，对应时段承重统计留空；采样占比不代表接触时长、确认迈步或平衡。
 停止位移曲线以8秒或17秒各自的基座世界XY为起点，用厘米显示直线距离；表格
