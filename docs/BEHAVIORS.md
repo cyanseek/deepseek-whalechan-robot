@@ -24,6 +24,10 @@ While an interpretation is pending, an explicit “停一下” stops directly a
 
 模型还在理解时，点击“停一下”会直接收步，并保留被打断的任务供“继续”恢复。连续暂停不会丢失该任务；后续确认的新指令、“取消任务”或“新对话”会清除它。
 
+If the straight-walking controller declines an approach because the detected target is too far to the side, `behavior.status` becomes `failed` immediately. The remaining actions and deadline are cleared. The body still reports `stopping` until support is confirmed. Send a new request once the target is in front again.
+
+直行控制器因目标偏侧而拒绝走近时，`behavior.status` 立即变为 `failed`，剩余动作和超时期限一并清除。“继续”无法重启这次任务。身体仍显示 `stopping`，确认停稳后才变为 `stopped`。目标回到正前方后可重新下令。
+
 组合动作按实际完成反馈推进，不按固定播放时长切换。每项动作有仿真时间上限：接近60秒、手势20秒；超时收步并清空任务，不自动重试。停止不是硬件急停或断电。接近仍使用机器人RGB相机中的颜色标记，不是声音定位。最大6项，支持情况由当前身体控制器决定。
 
 The opt-in runner accepts `POST /sequence` with `{"actions":["wave","tail","nod"]}` in addition to `/command`. Invalid or unsupported actions are rejected before changing the current plan. `/state` includes `behavior.remaining`, `paused_actions`, `can_resume` and the current deadline. Events and source snapshots remain in each fresh run directory. No raw joints or executable commands are accepted.

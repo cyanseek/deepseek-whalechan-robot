@@ -4,6 +4,7 @@ from opendafeiyu.bluefatfish_v24 import build_scene
 from opendafeiyu.bluefatfish_v29 import FeedbackController
 from opendafeiyu.behaviors import BehaviorController
 from opendafeiyu.dialogue import command_task
+from opendafeiyu.tasks import Detection
 
 @pytest.fixture(scope='module')
 def scene():return build_scene()
@@ -108,6 +109,26 @@ def test_deadline_stops_and_discards_unfinished_routine(scene):
     c.deadline=float(d.time)+.1;advance(m,d,c,2)
     assert c.behavior_status=='timed_out' and c.status=='stopped'
     assert not c.plan and not c.saved
+
+
+def test_side_target_ends_routine_but_allows_a_new_gesture(scene):
+    m, d, c = runtime(scene)
+    advance(m, d, c, 3)
+    c.submit_sequence(['approach:red', 'wave'], float(d.time))
+    advance(m, d, c, .3)
+    # Inject only the camera measurement. The controller and support are native.
+    c.tick({'red': Detection('red', .4, .7, 60)}, float(d.time))
+    assert c.status == 'stopping' and c.behavior_status == 'failed'
+    advance(m, d, c, 1)
+    assert c.status == 'stopped' and all(c.low.contacts())
+    c.submit('停一下', float(d.time))
+    c.submit('继续', float(d.time))
+    assert not c.behavior_state()['can_resume'] and c.action is None
+    c.submit_sequence(['nod'], float(d.time))
+    advance(m, d, c, 5)
+    assert c.behavior_status == 'complete' and all(c.low.contacts())
+    assert [e['token'] for e in c.events if e['event'] == 'sequence_step_completed'] == ['nod']
+    assert not any(e['event'] == 'sequence_resumed' for e in c.events)
 
 
 def test_model_pause_preserves_remaining_routine_for_resume(scene):

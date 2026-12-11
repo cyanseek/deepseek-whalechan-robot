@@ -112,7 +112,11 @@ class BehaviorController(InteractionController):
             self.reply = '这个动作暂时没有完成，我先停稳。'
             self.event(now, 'behavior_timeout')
         command = super().tick(detections, now)
-        if self.low.phase == 'failed' or self.status in ('lost', 'model_error'):
+        # User pauses and cancellations already release the active token.
+        # A controller stop with a live token means it declined the motion
+        # (e.g. a side target on a straight-only profile).
+        declined = self.status == 'stopping' and self.active_token is not None
+        if declined or self.low.phase == 'failed' or self.status in ('lost', 'model_error'):
             self._pending_resume = []
             self.plan, self.saved, self.active_token, self.deadline = [], [], None, None
             self.behavior_status = 'failed'
