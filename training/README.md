@@ -419,6 +419,11 @@ An empty retained sample or a nonpositive whole-run transition count fails the
 audit with CLI exit status 1. Its unavailable zero-command fraction is `null`;
 available sample or whole-run statistics are still retained in the report.
 
+Scalar observation/action arrays also produce a failed report and exit status 1.
+An actor with fewer than three columns has unavailable command statistics
+(`null`); a scalar actor also has an unknown `sampled_transitions` count (`null`).
+Whole-run statistics and any valid pre-step command evidence remain available.
+
 Command coverage, finite-value and clipping checks apply to the retained sample;
 whole-run counters are reported separately. A passing data audit checks recording
 integrity. Walking and stopping are evaluated with the independent CPU scenarios.
@@ -438,6 +443,10 @@ contract does not change the policy runtime's supported observation layout.
 
 保留样本为空或整轮转移计数不大于零时，审计不通过，命令退出码为 1。
 对应无法计算的零指令比例为 `null`；仍可计算的样本或整轮统计继续保留。
+
+观测或动作数组误存为标量时，也会保存失败报告并退出 1。actor 不足三列时，
+指令统计为 `null`；actor 为标量时，无法确定的 `sampled_transitions` 也为 `null`。
+仍可用的整轮统计和有效的步前指令证据继续保留。
 
 ### Inspect the simulation-to-hardware interface
 

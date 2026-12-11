@@ -141,6 +141,46 @@ def test_actual_dimension_must_match_contract(tmp_path, field):
     assert "dimension:" + field in report["errors"]
 
 
+@pytest.mark.parametrize("field", ["critic", "action_sampled", "action_applied"])
+def test_scalar_core_array_retains_command_statistics(tmp_path, field):
+    samples(tmp_path, [[0, 0, 0], [.05, 0, 0]])
+    add_outcomes(tmp_path, {field: np.array(0., dtype=np.float32)})
+    report = audit(tmp_path)
+    assert not report["passed"]
+    assert "dimension:" + field in report["errors"]
+    assert "sample shape:" + field in report["errors"]
+    assert report["sampled_transitions"] == 2
+    assert report["sampled_zero_fraction"] == .5
+    assert report["sampled_forward_range"] == pytest.approx([.05, .05])
+    assert report["whole_run_zero_fraction"] == .2
+
+
+@pytest.mark.parametrize("shape,count", [((), None), ((1, 2, 0), 2),
+                                        ((1, 2, 1), 2), ((1, 2, 2), 2)])
+def test_actor_without_command_columns_retains_cli_failure_report(tmp_path, shape, count):
+    samples(tmp_path, [[0, 0, 0], [.05, 0, 0]])
+    add_outcomes(tmp_path, {"actor": np.zeros(shape, dtype=np.float32)})
+    source = tmp_path / "on-policy-samples.npz"
+    original = source.read_bytes()
+    output = tmp_path / "audit.json"
+    result = subprocess.run(
+        [sys.executable, "-m", "whalechan_training.audit_data", str(tmp_path), "--out", str(output)],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert output.exists(), result.stderr
+    report = json.loads(output.read_text())
+    assert not report["passed"] and "dimension:actor" in report["errors"]
+    assert report["sampled_transitions"] == count
+    assert report["sampled_zero_fraction"] is None
+    assert report["sampled_invalid_command_count"] is None
+    assert report["sampled_forward_range"] is None
+    assert report["whole_run_zero_fraction"] == .2
+    assert report["total_transitions"] == 100
+    assert source.read_bytes() == original
+    json.dumps(report, allow_nan=False)
+
+
 def test_action_clipping_does_not_broadcast_different_sample_shapes(tmp_path):
     samples(tmp_path, [[0, 0, 0], [.05, 0, 0]])
     path = tmp_path / "on-policy-samples.npz"
