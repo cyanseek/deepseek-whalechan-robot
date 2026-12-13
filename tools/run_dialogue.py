@@ -66,7 +66,7 @@ def main():
     metrics = MotionMetrics(m,low)
     face = CheerfulExpressions(m,args.delivery,assets['expression-cutout-map.npz'])
     if args.behaviors:
-        from opendafeiyu.behaviors import BehaviorController
+        from opendafeiyu.behaviors import BehaviorController, LABELS
         interaction = BehaviorController(low, translator)
     else:
         interaction = InteractionController(low, translator)
@@ -148,6 +148,7 @@ def main():
     wall0=time.perf_counter();next_sensor=next_frame=next_sample=0.
     detections={};rgb=np.zeros((240,320,3),np.uint8);samples=[];qpos=[];ctrl=[];expressions=[]
     peak_tilt=0.;peak_force=np.zeros(m.nu);state_checks=0;failure=None;received=0;frames=0
+    last_input=''
     physics_wall=control_wall=render_wall=0.
     names={'idle':'等待指令','thinking':'正在理解','waiting_for_support':'先站稳，再执行','approach':'看着标记走近',
            'wave':'挥手打招呼','tail':'摆动鲸尾','jump':'准备、起跳与落地','nod':'轻轻点头','shake':'轻轻摇头',
@@ -161,8 +162,14 @@ def main():
                 rgb=sensor.render();detections=detect_targets(rgb);next_sensor+=.1
             while not messages.empty():
                 kind,payload,received_wall=messages.get_nowait()
-                if kind=='sequence':interaction.submit_sequence(payload,now,source='loopback_sequence_endpoint')
-                else:interaction.submit(payload,now,source='live_text_endpoint')
+                # A declined shortcut leaves the controller's current task
+                # intact. Keep the actual client input separate for display.
+                if kind=='sequence':
+                    interaction.submit_sequence(payload,now,source='loopback_sequence_endpoint')
+                    last_input=' → '.join(LABELS[token] for token in payload)
+                else:
+                    interaction.submit(payload,now,source='live_text_endpoint')
+                    last_input=payload.strip()
                 received+=1
                 interaction.event(now,'input_delivery',queue_latency_wall_s=time.perf_counter()-received_wall)
             if step%control_stride==0:
@@ -205,7 +212,7 @@ def main():
                                     head_angles=d.qpos[low.qaddresses[low.head_ids]].tolist(),
                                     head_velocity=d.qvel[low.dofs[low.head_ids]].tolist(),
                                     head_target=low.channels.get('head_feedback',np.zeros(2)).tolist())
-                with lock:shared['state']={**snapshot,'input':interaction.text,'reply':interaction.reply,
+                with lock:shared['state']={**snapshot,'input':interaction.text,'last_input':last_input,'reply':interaction.reply,
                     'backend':args.backend,'events':interaction.events[-24:]}
                 next_sample+=.05
             if now>=next_frame:
@@ -222,7 +229,7 @@ def main():
                 draw.rectangle((0,0,1280,status_y+26),fill=(20,29,43))
                 mode='DeepSeek API' if args.backend=='deepseek' else '离线明确指令'
                 draw.text((20,8),f'DeepSeek Whale-chan Robot · {args.profile} | {mode} · 真实物理仿真',font=font,fill='white')
-                draw.text((20,39),'输入：'+interaction.text[:48],font=font,fill=(150,220,255))
+                draw.text((20,39),'最近输入：'+last_input[:48],font=font,fill=(150,220,255))
                 for index, line in enumerate(reply_lines):
                     draw.text((20,69+25*index),('回应：' if index==0 else '　　　')+line,font=font,fill='white')
                 draw.text((20,status_y),f'{names.get(interaction.status,interaction.status)} · {low.phase} | 模拟 {now:.2f}s / 实际 {time.perf_counter()-wall0:.2f}s',font=small,fill=(160,215,230))
@@ -235,7 +242,10 @@ def main():
                     draw.rectangle((16,446,336,480),fill=(20,29,43))
                     draw.text((22,450),'物理脚部：同一实时仿真状态',font=small,fill='white')
                 draw.rectangle((0,690,1280,720),fill=(20,29,43))
-                draw.text((20,694),f'步数 {low.steps_completed} | 脚底离地 L/R {detail["clearance_m"][0]*1000:.1f}/{detail["clearance_m"][1]*1000:.1f} mm | {"自动文本测试客户端" if args.input_source=="automated_demo" else "本地文本输入"} · 无麦克风 · 原速',font=small,fill='white')
+                left,right=detail['confirmed_steps_by_foot']
+                clearance='/'.join(f'{height*1000:z.1f}' for height in detail['clearance_m'])
+                source='自动文本测试客户端' if args.input_source=='automated_demo' else '本地文本输入'
+                draw.text((20,694),f'实测落步 左 {left} 右 {right} | 控制器计数 {low.steps_completed} | 脚底离地 L/R {clearance} mm | {source} · 无麦克风 · 原速',font=small,fill='white')
                 if frames==0:frame.save(args.out/'frame-start.png')
                 if writer:writer.append_data(np.asarray(frame))
                 stream=io.BytesIO();frame.save(stream,format='JPEG',quality=82)

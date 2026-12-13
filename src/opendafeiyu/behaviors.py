@@ -35,9 +35,11 @@ class BehaviorController(InteractionController):
                 raise ValueError('Jump unavailable in this profile')
         return list(actions)
 
-    def _launch(self, now):
+    def _launch(self, now, source=None):
         token = self.plan[self.cursor]
         self.generation += 1
+        if source is not None:
+            self.event(now, 'sequence_received', actions=self.plan.copy(), source=source)
         self._halt(now)
         action, _, target = token.partition(':')
         self.text = '组合动作：' + LABELS[token]
@@ -47,12 +49,22 @@ class BehaviorController(InteractionController):
         self.event(now, 'sequence_step_started', index=self.cursor, token=token)
 
     def submit_sequence(self, actions, now, source='structured_sequence'):
-        plan = self._validate(actions)  # Reject atomically before touching current motion.
+        return self._start_sequence(self._validate(actions), now, source)
+
+    def _start_sequence(self, plan, now, source):
         self._pending_resume = []
         self.plan, self.cursor, self.saved = plan, 0, []
-        self.event(now, 'sequence_received', actions=plan, source=source)
-        self._launch(now)
+        self._launch(now, source)
         return self.generation
+
+    def _stopped_reply(self):
+        if self.stop_reason == 'behavior_timeout':
+            return '停稳了。刚才的动作超时了，需要重新下令。'
+        if self.saved:
+            action = self.saved[0]
+            next_step = '向你走' if action == 'approach:red' else LABELS[action]
+            return f'停稳了。说声“继续”，我就接着{next_step}。'
+        return super()._stopped_reply()
 
     def accept(self, generation, task, now, source):
         accepted = super().accept(generation, task, now, source)
@@ -80,7 +92,15 @@ class BehaviorController(InteractionController):
             self.reply = '当前没有暂停的任务。'
             return self.generation
         if word in ROUTINES:
-            return self.submit_sequence(ROUTINES[word], now, source='named_routine')
+            try:
+                plan = self._validate(ROUTINES[word])
+            except ValueError:
+                # A text shortcut can include gestures missing from this profile.
+                # Keep the active or paused task as for a rejected /sequence.
+                self.reply = f'“{word}”需要 VD29 的头部动作支持，当前任务保持不变。'
+                self.event(now, 'unsupported_profile_routine', routine=word)
+                return self.generation
+            return self._start_sequence(plan, now, source='named_routine')
         if word in ('取消', '取消任务', 'cancel') or word in NEW_CHAT_WORDS:
             self._pending_resume = []
             self.plan, self.saved, self.active_token, self.deadline = [], [], None, None
@@ -109,6 +129,7 @@ class BehaviorController(InteractionController):
         if self.deadline is not None and now >= self.deadline:
             self.submit('取消任务', now, source='behavior_timeout')
             self.behavior_status = 'timed_out'
+            self.stop_reason = 'behavior_timeout'
             self.reply = '这个动作暂时没有完成，我先停稳。'
             self.event(now, 'behavior_timeout')
         command = super().tick(detections, now)

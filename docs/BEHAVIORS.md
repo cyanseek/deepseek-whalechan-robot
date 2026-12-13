@@ -14,19 +14,35 @@ Run a complete 46-second walk → pause → resume → wave/tail/nod sequence wi
 
 The offline demo needs the character assets and `requirements-contact.txt`. It records the native video and physical measurements in `native/`, and the inputs/outcome in `client.json`. A fresh output directory is required. Simulation time and elapsed wall time are recorded separately. The interactive panel accepts your own text inputs instead of this prescribed test schedule.
 
-The panel adds **打个招呼** (wave → tail → nod), **看看左右**, **继续**, and **取消任务**. “停一下” requests supported stopping and retains remaining intentions. “继续” reacquires an approach target or restarts the interrupted gesture from its beginning after settling. “取消任务” discards future actions. A new motion or chat instruction replaces both active and paused intentions.
+The VD29 panel adds **打个招呼** (wave → tail → nod), **看看左右**, **继续**, and **取消任务**. “停一下” requests supported stopping and retains remaining intentions. “继续” reacquires an approach target or restarts the interrupted gesture from its beginning after settling. “取消任务” discards future actions. A new motion or chat instruction replaces both active and paused intentions.
+
+Earlier profiles hide the two routines that require head motion. Typing either name reports `unsupported_profile_routine` and keeps the active or paused task intact.
+
+VD29 支持“打个招呼”和“看看左右”。较早的版本会隐藏这两个需要头部动作的按钮。手动输入同名指令时会提示版本要求，正在执行或已暂停的任务都会保留。
+
+The recording and the `last_input` field returned by `GET /state` show the latest text or requested sequence. The existing `input` field retains the controller task label. The footer reports confirmed left and right landings alongside the controller count.
+
+录像的“最近输入”和 `GET /state` 返回的 `last_input` 字段显示最近收到的文字或组合动作列表。`input` 仍保留控制器的任务标签。底栏同时显示左右脚实测落步和控制器计数。
 
 With the DeepSeek backend, a request interpreted as `stop` also retains the interrupted intentions for “继续”. They become resumable after that interpretation is accepted; a different accepted action replaces them. Cancelled or superseded model replies cannot restore an old routine. This preserves task intent while physical stopping still follows measured support.
 
 使用 DeepSeek 时，被解析为 `stop` 的自然语言（例如“稍等，先别动了”）同样保留未完成任务，解析结果生效后可用“继续”恢复。解析成其他动作则替换旧任务；已取消或过期的回复不能恢复旧任务。是否已经停稳仍以身体反馈为准。
 
-While an interpretation is pending, an explicit “停一下” stops directly and preserves the interrupted task for “继续”. Repeated pause requests keep that same task; a later accepted replacement, cancellation or new conversation discards it.
+While an interpretation is pending, an explicit “停一下” stops directly and preserves the interrupted task for “继续”. Repeated requests invalidate older model replies but keep the same stop timer and task. A replacement, cancellation or new conversation discards the task.
 
-模型还在理解时，点击“停一下”会直接收步，并保留被打断的任务供“继续”恢复。连续暂停不会丢失该任务；后续确认的新指令、“取消任务”或“新对话”会清除它。
+模型还在理解时，点击“停一下”会直接收步，并保留被打断的任务供“继续”恢复。连续暂停会让旧回复失效，同时保留任务和停稳计时。后续确认的新指令、“取消任务”或“新对话”会清除任务。
+
+The panel distinguishes a saved task from a confirmed stop. Confirmation requires 150 ms of continuous double support, low base speeds and a settled head where available. For direct retries, `stop_requested.repeated` is true and `supported_stop.latency_sim_s` starts at the first request. Once confirmed, a loss of support or head alignment immediately reopens the check. Speed alone must stay out of bounds for 50 ms to revoke confirmation. A new stop input always checks the current measurements.
+
+面板区分“任务已保留”和“已经停稳”。双脚支撑、机身速度和可用的头部回正反馈需连续达标 150 毫秒。重复暂停会标记 `stop_requested.repeated`，`supported_stop.latency_sim_s` 从首次请求起算。确认后若失去支撑或头部偏离，会立即重新检查。仅速度越界时，持续 50 毫秒才撤销确认。收到新的停止指令时会立即复查当前测量值。
 
 If the straight-walking controller declines an approach because the detected target is too far to the side, `behavior.status` becomes `failed` immediately. The remaining actions and deadline are cleared. The body still reports `stopping` until support is confirmed. Send a new request once the target is in front again.
 
 直行控制器因目标偏侧而拒绝走近时，`behavior.status` 立即变为 `failed`，剩余动作和超时期限一并清除。“继续”无法重启这次任务。身体仍显示 `stopping`，确认停稳后才变为 `stopped`。目标回到正前方后可重新下令。
+
+After a declined approach or timeout, the stop message retains the reason. The next language request can use `runtime_context.previous_stop_reason` to explain the outcome.
+
+偏侧目标被拒绝或动作超时后，停稳提示会保留原因。下一次对话请求可从 `runtime_context.previous_stop_reason` 读取原因。
 
 组合动作按实际完成反馈推进，不按固定播放时长切换。每项动作有仿真时间上限：接近60秒、手势20秒；超时收步并清空任务，不自动重试。停止不是硬件急停或断电。接近仍使用机器人RGB相机中的颜色标记，不是声音定位。最大6项，支持情况由当前身体控制器决定。
 

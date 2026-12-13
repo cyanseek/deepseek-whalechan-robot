@@ -43,6 +43,25 @@ def test_cancel_clears_future_steps_and_resume_does_not_restart(scene):
     assert c.status=='stopped' and not c.plan and not c.saved
     assert not any(e['event']=='sequence_step_completed' for e in c.events)
 
+
+def test_repeated_stops_wait_for_native_head_return_without_delaying_confirmation(scene):
+    m, d, c = runtime(scene)
+    advance(m, d, c, 3)
+    c.submit_sequence(['look_left', 'nod'], float(d.time))
+    advance(m, d, c, 1)
+    assert c.low.head_action == 'look_left' and not c.low.head_settled()
+    start = float(d.time)
+    for _ in range(32):
+        c.submit('停一下', float(d.time))
+        advance(m, d, c, .08)
+        if not c.low.feedback_settled():
+            assert c.status == 'stopping'
+    assert c.status == 'stopped' and c.low.feedback_settled() and all(c.low.contacts())
+    assert c.saved == ['look_left', 'nod']
+    stops = [e for e in c.events if e['event'] == 'supported_stop' and e['sim_s'] >= start]
+    assert len(stops) == 1
+    assert stops[0]['latency_sim_s'] == pytest.approx(stops[0]['sim_s'] - start)
+
 @pytest.mark.parametrize('when', ['running', 'paused', 'model_pending'])
 def test_new_conversation_cannot_resume_old_behavior(scene, when):
     started, release = threading.Event(), threading.Event()

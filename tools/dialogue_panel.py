@@ -34,7 +34,8 @@ def main():
             ttk.Button(feedback,text=word,command=lambda v=word:send(v)).pack(side='left',padx=5)
     if args.behaviors:
         routines=ttk.Frame(root);routines.pack(fill='x',padx=15,pady=4)
-        for word in ('打个招呼','看看左右','继续','取消任务'):
+        shortcuts = ('打个招呼','看看左右') if args.profile == 'VD29' else ()
+        for word in shortcuts + ('继续','取消任务'):
             ttk.Button(routines,text=word,command=lambda v=word:send(v)).pack(side='left',padx=5)
     ttk.Label(root,text='“过来”使用相机可见红标记。停止会完成收步；运行结束后自动关闭面板。').pack(anchor='w',padx=15,pady=5)
     ttk.Label(root,text='“新对话”清空本次聊天上下文并取消旧任务；已有运行记录保留。').pack(anchor='w',padx=15)
@@ -51,7 +52,9 @@ def main():
             except Exception:
                 if not updates.full():updates.put_nowait((None,None,'仿真尚未连接，或本次运行已结束。'))
             closed.wait(.10)
+    refresh_job=None
     def refresh():
+        nonlocal refresh_job
         while not updates.empty():
             state,raw,error=updates.get_nowait()
             if error:status.set(error)
@@ -62,15 +65,26 @@ def main():
                        'arrived':'到达标记附近','settling_at_target':'正在站稳','lost':'目标丢失','reply':'回应','model_error':'请重试'}
                 backend='DeepSeek 已接入' if state.get('backend')=='deepseek' else '离线指令模式'
                 behavior=state.get('behavior',{})
-                extra=' | 已暂停，可继续' if behavior.get('can_resume') else ''
+                extra=''
+                if behavior.get('can_resume'):
+                    extra = ' | 已暂停，可继续' if state['status']=='stopped' else ' | 任务已保留，等待停稳'
+                elif behavior.get('status')=='failed':
+                    extra = ' | 任务未完成'
+                elif behavior.get('status')=='timed_out':
+                    extra = ' | 任务已超时'
                 if behavior.get('remaining'):extra+=' | 剩余 '+str(len(behavior['remaining']))+' 个动作'
                 status.set(f"{backend} | {names.get(state.get('status'),state.get('status',''))} | 仿真 {state.get('sim_s',0):.1f}s"+extra)
                 reply.set('鲸鱼娘：'+state.get('reply',''))
                 if raw:
                     im=Image.open(io.BytesIO(raw));im.thumbnail((1080,607));photo=ImageTk.PhotoImage(im)
                     picture.configure(image=photo);picture.image=photo
-        root.after(80,refresh)
-    root.protocol('WM_DELETE_WINDOW',lambda:(closed.set(),root.destroy()))
+        refresh_job=root.after(80,refresh)
+    def close():
+        closed.set()
+        if refresh_job is not None:
+            root.after_cancel(refresh_job)
+        root.destroy()
+    root.protocol('WM_DELETE_WINDOW',close)
     threading.Thread(target=worker,daemon=True).start();refresh();entry.focus_set();root.mainloop()
 
 if __name__=='__main__':main()
