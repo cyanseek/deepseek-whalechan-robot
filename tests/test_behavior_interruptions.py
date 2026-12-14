@@ -56,11 +56,11 @@ def test_repeated_pause_keeps_interrupted_intentions(followup):
         control.close()
 
 
-def straight_controller():
+def straight_controller(translator=None):
     low = SimpleNamespace(phase='ready', contacts=lambda: (True, True), cancel=lambda: None,
                           navigation_bearing_limit=.25, data=SimpleNamespace(qvel=np.zeros(6)),
                           set_precision_motion=lambda enabled: None, update=lambda command, status: None)
-    return BehaviorController(low)
+    return BehaviorController(low, translator)
 
 
 @pytest.mark.parametrize('sequence', [False, True])
@@ -126,6 +126,72 @@ def test_stop_retries_keep_the_first_request_and_only_resume_once():
     control.submit('继续', 1.4)
     assert control.action == 'approach' and control.plan == plan
     assert not control.saved
+
+
+@pytest.mark.parametrize('feet', [(False, True), (True, False), (True, True)])
+def test_pause_motion_keeps_first_sample_and_peak_after_return(feet):
+    control = straight_controller()
+    low = control.low
+    low.phase = 'shift' if all(feet) else 'swing'
+    low.contacts = lambda: feet
+    low.data.qpos = np.array([1., 2., .3])
+    low.data.qvel[:2] = [.03, -.04]
+    generation = control.submit('停一下', 1.)
+    low.data.qpos[:] = [1.03, 1.96, .5]
+    control.tick({}, 1.1)
+    control.submit('暂停', 1.15)
+    low.phase = 'ready'
+    low.contacts = lambda: (True, True)
+    low.data.qpos[:] = [1.01, 2., .3]
+    low.data.qvel[:2] = [.001, 0.]
+    control.tick({}, 1.2)
+    control.tick({}, 1.36)
+    control.submit('停止', 1.4)
+    control.tick({}, 1.6)
+
+    events = json.loads(json.dumps(control.events, allow_nan=False))
+    stop, = [e for e in events if e['event'] == 'supported_stop']
+    motion = stop['stop_motion']
+    assert motion['request_generation'] == generation < stop['generation']
+    assert motion['request_sim_s'] == 1. and motion['stable_since_sim_s'] == 1.2
+    assert motion['phase_at_request'] == ('shift' if all(feet) else 'swing')
+    assert motion['feet_contact_at_request'] == list(feet)
+    assert motion['initial_speed_xy_m_s'] == pytest.approx(.05)
+    assert motion['final_speed_xy_m_s'] == pytest.approx(.001)
+    assert motion['displacement_xy_m'] == pytest.approx([.01, 0.])
+    assert motion['peak_distance_xy_m'] == pytest.approx(.05)
+
+
+def test_replaced_stop_does_not_label_the_next_support_check():
+    control = straight_controller()
+    control.low.data.qpos = np.zeros(3)
+    control.submit('停一下', 0.)
+    control.tick({}, 0.)
+    control.submit('过来', .1)
+    control.tick({}, .1)
+    control.tick({}, .26)
+    stop, = [e for e in control.events if e['event'] == 'supported_stop']
+    assert 'stop_motion' not in stop
+
+
+def test_interpreted_pause_starts_measurement_when_accepted():
+    def translator(text):
+        return {'task': command_task('停一下'), 'mode': 'test_translator'}
+
+    control = straight_controller(translator)
+    try:
+        control.low.data.qpos = np.zeros(3)
+        control.submit('先别走了', 1.)
+        control.poll(1.)
+        control.pending[0][1].result(timeout=2)
+        control.low.data.qpos[0] = .12
+        control.tick({}, 1.3)
+        control.tick({}, 1.46)
+        stop, = [e for e in control.events if e['event'] == 'supported_stop']
+        assert stop['stop_motion']['request_sim_s'] == 1.3
+        assert stop['stop_motion']['displacement_xy_m'] == [0., 0.]
+    finally:
+        control.close()
 
 
 def test_stop_after_measured_head_settling_keeps_events_json_serializable():

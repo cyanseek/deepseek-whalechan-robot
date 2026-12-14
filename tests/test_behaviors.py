@@ -51,6 +51,7 @@ def test_repeated_stops_wait_for_native_head_return_without_delaying_confirmatio
     advance(m, d, c, 1)
     assert c.low.head_action == 'look_left' and not c.low.head_settled()
     start = float(d.time)
+    initial_speed = np.linalg.norm(d.qvel[:2])
     for _ in range(32):
         c.submit('停一下', float(d.time))
         advance(m, d, c, .08)
@@ -61,6 +62,13 @@ def test_repeated_stops_wait_for_native_head_return_without_delaying_confirmatio
     stops = [e for e in c.events if e['event'] == 'supported_stop' and e['sim_s'] >= start]
     assert len(stops) == 1
     assert stops[0]['latency_sim_s'] == pytest.approx(stops[0]['sim_s'] - start)
+    motion = stops[0]['stop_motion']
+    assert motion['request_sim_s'] == start
+    assert motion['feet_contact_at_request'] == [True, True]
+    assert motion['peak_distance_xy_m'] >= np.linalg.norm(motion['displacement_xy_m'])
+    assert motion['initial_speed_xy_m_s'] == pytest.approx(initial_speed)
+    assert motion['final_speed_xy_m_s'] < .03
+    assert stops[0]['sim_s'] - motion['stable_since_sim_s'] >= .15
 
 @pytest.mark.parametrize('when', ['running', 'paused', 'model_pending'])
 def test_new_conversation_cannot_resume_old_behavior(scene, when):

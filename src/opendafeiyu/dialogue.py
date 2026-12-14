@@ -164,6 +164,26 @@ class DeepSeekClient:
         # No reasoning_content, headers, credentials or raw provider bodies are logged.
         return result
 
+class _StopMotion:
+    """Observe base motion between a stop intent and its support confirmation."""
+
+    def __init__(self, low, phase, now, generation):
+        self.origin = low.data.qpos[:2].copy()
+        self.peak = 0.
+        self.request = dict(request_sim_s=float(now), request_generation=generation,
+                            phase_at_request=phase, feet_contact_at_request=list(map(bool, low.contacts())),
+                            initial_speed_xy_m_s=float(np.linalg.norm(low.data.qvel[:2])))
+
+    def sample(self, data):
+        self.peak = max(self.peak, float(np.linalg.norm(data.qpos[:2] - self.origin)))
+
+    def report(self, data, stable_since):
+        return dict(**self.request, stable_since_sim_s=float(stable_since),
+                    final_speed_xy_m_s=float(np.linalg.norm(data.qvel[:2])),
+                    displacement_xy_m=(data.qpos[:2] - self.origin).tolist(),
+                    peak_distance_xy_m=self.peak)
+
+
 class InteractionController:
     def __init__(self, low, translator=None):
         self.low = low
@@ -182,6 +202,7 @@ class InteractionController:
         self.events = []
         self.gesture_started = False
         self.stop_requested = None
+        self._stop_motion = None
         self.stop_reason = None
         self.stable_since = None
         self.moving_since = None
@@ -201,10 +222,21 @@ class InteractionController:
         self.gesture_started = False
         self.queued = None
         self.stop_requested = now
+        self._stop_motion = None
         self.stop_reason = None
         self.stable_since = None
         self.moving_since = None
         self.completed_at = None
+
+    def _request_stop(self, now, route, phase, repeated=False):
+        if not repeated:
+            self.status = 'stopping'
+            self.stop_requested = now
+            self.stable_since = None
+            # Base position is diagnostic only. Intent-only clients can omit it.
+            if hasattr(getattr(self.low, 'data', None), 'qpos'):
+                self._stop_motion = _StopMotion(self.low, phase, now, self.generation)
+        self.event(now, 'stop_requested', route=route, repeated=repeated)
 
     def _stop_supported(self):
         return (self.low.phase == 'ready' and all(self.low.contacts())
@@ -261,10 +293,8 @@ class InteractionController:
             self.status = 'reply'; self.reply = '开始新对话啦，主人。我先收步，等你下一句。'
             self.event(now, 'conversation_cleared')
         elif word in STOP_WORDS:
-            if not repeat_stop:
-                self.status = 'stopping'
+            self._request_stop(now, 'direct_stop', context['phase'], repeat_stop)
             self.reply = self._stopped_reply() if self.status == 'stopped' else '收到，正在收步。'
-            self.event(now, 'stop_requested', route='direct_stop', repeated=repeat_stop)
         elif self.translator is None:
             self.accept(self.generation, command_task(text), now, 'explicit_command_vocabulary')
         else:
@@ -296,9 +326,8 @@ class InteractionController:
         elif self.action == 'wave':
             self.low.wave_done = False
         elif self.action == 'stop':
-            self.action = None; self.status = 'stopping'
-            self.stop_requested = now; self.stable_since = None
-            self.event(now, 'stop_requested', route=source)
+            self.action = None
+            self._request_stop(now, source, self.low.phase)
         elif self.action == 'talk':
             self.action = None; self.status = 'reply'
             self.event(now, 'reply_ready')
@@ -374,10 +403,16 @@ class InteractionController:
                     self.reply = '完成啦。'
         self.low.update(command, low_status)
         if self.stop_requested is not None:
+            if self._stop_motion is not None:
+                self._stop_motion.sample(self.low.data)
             if self._settled():
                 if self.stable_since is None: self.stable_since = now
                 if now-self.stable_since >= .15:
-                    self.event(now, 'supported_stop', latency_sim_s=now-self.stop_requested)
+                    fields = {}
+                    if self._stop_motion is not None:
+                        fields['stop_motion'] = self._stop_motion.report(self.low.data, self.stable_since)
+                        self._stop_motion = None
+                    self.event(now, 'supported_stop', latency_sim_s=now-self.stop_requested, **fields)
                     self.stop_requested = None
                     if self.status == 'stopping':
                         self.status = 'stopped'

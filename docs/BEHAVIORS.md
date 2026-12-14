@@ -50,6 +50,27 @@ The opt-in runner accepts `POST /sequence` with `{"actions":["wave","tail","nod"
 
 `-Backend deepseek` retains the existing asynchronous API route for individual instructions and the private config file. Named routines and pause/resume/cancel use explicit local semantics; they are not presented as LLM-generated sequences. Multi-action language generation, microphone input and hardware execution are not implemented here.
 
+## How far did the body move after a stop request? / 叫停后机身还会移动多远？
+
+After the 46-second demo above, read `native/run.json`. Filter `supported_stop` events by `stop_motion` to exclude routine support checks before actions. A stop replaced before confirmation has no completed measurement. A cancellation or timeout routed through a stop can also produce one.
+
+运行上方 46 秒演示后，在 `native/run.json` 中筛选带有 `stop_motion` 的 `supported_stop` 事件，即可排除动作开始前的例行站稳检查。确认前被新任务取代的停止请求没有完整测量。取消或超时触发收步时也可能产生记录。
+
+```powershell
+$run = Get-Content -Raw -Encoding utf8 runs/behavior-demo-01/native/run.json | ConvertFrom-Json
+$run.events | Where-Object { $_.stop_motion } | Select-Object sim_s, latency_sim_s -ExpandProperty stop_motion
+```
+
+| Field | Meaning / 含义 |
+| --- | --- |
+| `request_sim_s`, `request_generation` | First stop intent, preserved across retries. For interpreted text, timing starts at acceptance. 首次停止意图的仿真时刻与编号，连按不重置。模型解析的指令从被接受时起算。 |
+| `phase_at_request`, `feet_contact_at_request` | Controller phase and sole contact flags in left, right order. 收到请求时的动作阶段和左、右脚触地状态。 |
+| `initial_speed_xy_m_s`, `final_speed_xy_m_s` | Horizontal base speed at request and confirmation. 请求时和确认时的机身水平速度，单位为米每秒。 |
+| `stable_since_sim_s` | Start of the uninterrupted stability window ending at the event's `sim_s`. 连续满足停稳条件的起点，至事件的 `sim_s` 确认。 |
+| `displacement_xy_m`, `peak_distance_xy_m` | Final world XY offset and largest horizontal distance from the start sampled at control ticks, in metres. 机身最终相对起点的世界坐标 XY 偏移，以及控制周期采样到的最大水平距离，单位为米。 |
+
+The peak includes lateral sway. Foot slip and hardware braking distance require separate measurements. 最大距离包含机身侧摆，足滑与真机制动距离需另行测量。
+
 ## Learned-policy boundary / 学习策略边界
 
 `opendafeiyu.policy_bundle` and `tools/check_policy_bundle.py` bind a TorchScript policy to body/home SHA256, MuJoCo version, actuator joint order, observation schema, frequency and action scaling. Wrong bindings and nonfinite observations/actions are rejected; no fallback controller is silently substituted. Torch is optional and imported only by `TorchPolicy`.
