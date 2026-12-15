@@ -68,8 +68,13 @@ $run.events | Where-Object { $_.stop_motion } | Select-Object sim_s, latency_sim
 | `initial_speed_xy_m_s`, `final_speed_xy_m_s` | Horizontal base speed at request and confirmation. 请求时和确认时的机身水平速度，单位为米每秒。 |
 | `stable_since_sim_s` | Start of the uninterrupted stability window ending at the event's `sim_s`. 连续满足停稳条件的起点，至事件的 `sim_s` 确认。 |
 | `displacement_xy_m`, `peak_distance_xy_m` | Final world XY offset and largest horizontal distance from the start sampled at control ticks, in metres. 机身最终相对起点的世界坐标 XY 偏移，以及控制周期采样到的最大水平距离，单位为米。 |
+| `request_forward_xy` | Horizontal unit vector along the base's forward axis at the first request, in world XY. 首次叫停时机身正前方在世界 XY 平面上的单位向量。 |
+| `forward_displacement_m`, `lateral_displacement_m` | Signed offsets at confirmation, positive forward and left. 确认停稳时相对起点的纵向和横向位移，向前、向左为正，单位为米。 |
+| `peak_forward_m`, `peak_backward_m`, `peak_abs_lateral_m` | Largest offsets from the start in each direction, all nonnegative. 从起点向前、向后和向任一侧的最大偏移，均为非负值，单位为米。 |
 
-The peak includes lateral sway. Foot slip and hardware braking distance require separate measurements. 最大距离包含机身侧摆，足滑与真机制动距离需另行测量。
+Use `peak_forward_m` to check how far the base went forward before settling, even if it moved back. The axes stay fixed through turns and repeated requests. Peaks can occur at different ticks. If the controller has no usable horizontal heading, the last three rows are omitted and world XY measurements remain available. Foot slip and hardware braking distance require separate measurements.
+
+想知道叫停后机身最多还往前走了多远，看 `peak_forward_m`。即使随后退回，也会保留前移峰值。转身或连续叫停都沿用第一次叫停时的朝向。各方向的峰值可能出现在不同时刻。控制器无法提供有效水平朝向时，记录省略最后三行字段，仍保留世界 XY 测量。足滑和真机制动距离需另行测量。
 
 ## Learned-policy boundary / 学习策略边界
 

@@ -242,6 +242,10 @@ class NativeController:
         x = float(np.clip(t, 0, 1))
         return x*x*x*(10+x*(-15+6*x))
 
+    def base_forward_xy(self):
+        """Project the body's forward axis using the same pose as the base position."""
+        return (rot(self.data.qpos[3:7]) @ R_FORWARD.T)[:2, 0]
+
     def contacts(self):
         foot_geoms = [self.model.geom(side+'_sole').id for side in ('left','right')]
         floor = self.model.geom('floor').id

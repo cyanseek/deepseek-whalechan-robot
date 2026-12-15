@@ -52,6 +52,9 @@ def test_repeated_stops_wait_for_native_head_return_without_delaying_confirmatio
     assert c.low.head_action == 'look_left' and not c.low.head_settled()
     start = float(d.time)
     initial_speed = np.linalg.norm(d.qvel[:2])
+    forward = np.empty(3)
+    mujoco.mju_rotVecQuat(forward, np.array([0., -1., 0.]), d.qpos[3:7])
+    heading = forward[:2] / np.linalg.norm(forward[:2])
     for _ in range(32):
         c.submit('停一下', float(d.time))
         advance(m, d, c, .08)
@@ -66,6 +69,12 @@ def test_repeated_stops_wait_for_native_head_return_without_delaying_confirmatio
     assert motion['request_sim_s'] == start
     assert motion['feet_contact_at_request'] == [True, True]
     assert motion['peak_distance_xy_m'] >= np.linalg.norm(motion['displacement_xy_m'])
+    np.testing.assert_allclose(motion['request_forward_xy'], heading, rtol=0, atol=1e-12)
+    dx, dy = motion['displacement_xy_m']
+    assert motion['forward_displacement_m'] == pytest.approx(heading @ [dx, dy])
+    assert motion['lateral_displacement_m'] == pytest.approx(heading @ [dy, -dx])
+    for key in ('peak_forward_m', 'peak_backward_m', 'peak_abs_lateral_m'):
+        assert 0 <= motion[key] <= motion['peak_distance_xy_m'] + 1e-12
     assert motion['initial_speed_xy_m_s'] == pytest.approx(initial_speed)
     assert motion['final_speed_xy_m_s'] < .03
     assert stops[0]['sim_s'] - motion['stable_since_sim_s'] >= .15

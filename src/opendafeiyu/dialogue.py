@@ -173,15 +173,37 @@ class _StopMotion:
         self.request = dict(request_sim_s=float(now), request_generation=generation,
                             phase_at_request=phase, feet_contact_at_request=list(map(bool, low.contacts())),
                             initial_speed_xy_m_s=float(np.linalg.norm(low.data.qvel[:2])))
+        # Freeze forward and left at the first request, even if the base turns.
+        self.axes = None
+        if hasattr(low, 'base_forward_xy'):
+            forward = np.asarray(low.base_forward_xy(), dtype=float)
+            length = np.linalg.norm(forward)
+            if forward.shape == (2,) and np.isfinite(length) and length > 1e-8:
+                x, y = forward / length
+                self.axes = np.array([[x, y], [-y, x]])
+                self.request['request_forward_xy'] = self.axes[0].tolist()
+                self.peak_forward = self.peak_backward = self.peak_lateral = 0.
 
     def sample(self, data):
-        self.peak = max(self.peak, float(np.linalg.norm(data.qpos[:2] - self.origin)))
+        delta = data.qpos[:2] - self.origin
+        self.peak = max(self.peak, float(np.linalg.norm(delta)))
+        if self.axes is not None:
+            forward, left = (self.axes @ delta).tolist()
+            self.peak_forward = max(self.peak_forward, forward)
+            self.peak_backward = max(self.peak_backward, -forward)
+            self.peak_lateral = max(self.peak_lateral, abs(left))
 
     def report(self, data, stable_since):
-        return dict(**self.request, stable_since_sim_s=float(stable_since),
-                    final_speed_xy_m_s=float(np.linalg.norm(data.qvel[:2])),
-                    displacement_xy_m=(data.qpos[:2] - self.origin).tolist(),
-                    peak_distance_xy_m=self.peak)
+        delta = data.qpos[:2] - self.origin
+        result = dict(**self.request, stable_since_sim_s=float(stable_since),
+                      final_speed_xy_m_s=float(np.linalg.norm(data.qvel[:2])),
+                      displacement_xy_m=delta.tolist(), peak_distance_xy_m=self.peak)
+        if self.axes is not None:
+            forward, left = (self.axes @ delta).tolist()
+            result.update(forward_displacement_m=forward, lateral_displacement_m=left,
+                          peak_forward_m=self.peak_forward, peak_backward_m=self.peak_backward,
+                          peak_abs_lateral_m=self.peak_lateral)
+        return result
 
 
 class InteractionController:

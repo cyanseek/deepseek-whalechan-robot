@@ -160,6 +160,53 @@ def test_pause_motion_keeps_first_sample_and_peak_after_return(feet):
     assert motion['final_speed_xy_m_s'] == pytest.approx(.001)
     assert motion['displacement_xy_m'] == pytest.approx([.01, 0.])
     assert motion['peak_distance_xy_m'] == pytest.approx(.05)
+    assert 'request_forward_xy' not in motion  # No heading from this controller.
+
+
+def test_stop_offsets_keep_the_first_heading_through_turn_and_retry():
+    control = straight_controller()
+    low = control.low
+    low.data.qpos = np.array([1., 2., .3])
+    axis = np.array([0., .7])  # Forward is world +Y, left is world -X.
+    low.base_forward_xy = lambda: axis
+    control.submit('停一下', 1.)
+    low.data.qvel[0] = .1
+    low.data.qpos[:2] = [1.03, 2.04]
+    control.tick({}, 1.05)
+    axis[:] = [1., 0.]
+    control.submit('暂停', 1.08)
+    low.data.qpos[:2] = [.99, 1.98]
+    low.data.qvel[:] = 0.
+    control.tick({}, 1.1)
+    control.tick({}, 1.26)
+
+    events = json.loads(json.dumps(control.events, allow_nan=False))
+    stop, = [e for e in events if e['event'] == 'supported_stop']
+    motion = stop['stop_motion']
+    assert motion['request_forward_xy'] == [0., 1.]
+    assert motion['displacement_xy_m'] == pytest.approx([-.01, -.02])
+    assert motion['forward_displacement_m'] == pytest.approx(-.02)
+    assert motion['lateral_displacement_m'] == pytest.approx(.01)
+    assert motion['peak_forward_m'] == pytest.approx(.04)
+    assert motion['peak_backward_m'] == pytest.approx(.02)
+    assert motion['peak_abs_lateral_m'] == pytest.approx(.03)
+    assert motion['peak_distance_xy_m'] == pytest.approx(.05)
+
+
+@pytest.mark.parametrize('axis', [[0., 0.], [1e-12, 0.], [np.nan, 1.]])
+def test_invalid_stop_heading_still_reports_world_displacement(axis):
+    control = straight_controller()
+    control.low.data.qpos = np.zeros(3)
+    control.low.base_forward_xy = lambda: axis
+    control.submit('停一下', 0.)
+    control.tick({}, 0.)
+    control.low.data.qpos[0] = .01
+    control.tick({}, .16)
+    events = json.loads(json.dumps(control.events, allow_nan=False))
+    stop, = [e for e in events if e['event'] == 'supported_stop']
+    motion = stop['stop_motion']
+    assert motion['displacement_xy_m'] == [.01, 0.]
+    assert 'request_forward_xy' not in motion and 'peak_forward_m' not in motion
 
 
 def test_replaced_stop_does_not_label_the_next_support_check():
