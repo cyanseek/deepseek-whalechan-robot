@@ -78,6 +78,9 @@ def test_repeated_stops_wait_for_native_head_return_without_delaying_confirmatio
     assert motion['initial_speed_xy_m_s'] == pytest.approx(initial_speed)
     assert motion['final_speed_xy_m_s'] < .03
     assert stops[0]['sim_s'] - motion['stable_since_sim_s'] >= .15
+    last_unmet = motion['last_unmet_sim_s']
+    assert 'feedback_settled' in last_unmet
+    assert all(start <= t < motion['stable_since_sim_s'] for t in last_unmet.values())
 
 @pytest.mark.parametrize('when', ['running', 'paused', 'model_pending'])
 def test_new_conversation_cannot_resume_old_behavior(scene, when):

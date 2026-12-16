@@ -67,6 +67,7 @@ $run.events | Where-Object { $_.stop_motion } | Select-Object sim_s, latency_sim
 | `phase_at_request`, `feet_contact_at_request` | Controller phase and sole contact flags in left, right order. 收到请求时的动作阶段和左、右脚触地状态。 |
 | `initial_speed_xy_m_s`, `final_speed_xy_m_s` | Horizontal base speed at request and confirmation. 请求时和确认时的机身水平速度，单位为米每秒。 |
 | `stable_since_sim_s` | Start of the uninterrupted stability window ending at the event's `sim_s`. 连续满足停稳条件的起点，至事件的 `sim_s` 确认。 |
+| `last_unmet_sim_s` | Last simulation time each stop check failed, from the first request through confirmation. 首次叫停至确认期间，各项停稳条件最后一次未满足的仿真时刻，单位为秒。 |
 | `displacement_xy_m`, `peak_distance_xy_m` | Final world XY offset and largest horizontal distance from the start sampled at control ticks, in metres. 机身最终相对起点的世界坐标 XY 偏移，以及控制周期采样到的最大水平距离，单位为米。 |
 | `request_forward_xy` | Horizontal unit vector along the base's forward axis at the first request, in world XY. 首次叫停时机身正前方在世界 XY 平面上的单位向量。 |
 | `forward_displacement_m`, `lateral_displacement_m` | Signed offsets at confirmation, positive forward and left. 确认停稳时相对起点的纵向和横向位移，向前、向左为正，单位为米。 |
@@ -75,6 +76,20 @@ $run.events | Where-Object { $_.stop_motion } | Select-Object sim_s, latency_sim
 Use `peak_forward_m` to check how far the base went forward before settling, even if it moved back. The axes stay fixed through turns and repeated requests. Peaks can occur at different ticks. If the controller has no usable horizontal heading, the last three rows are omitted and world XY measurements remain available. Foot slip and hardware braking distance require separate measurements.
 
 想知道叫停后机身最多还往前走了多远，看 `peak_forward_m`。即使随后退回，也会保留前移峰值。转身或连续叫停都沿用第一次叫停时的朝向。各方向的峰值可能出现在不同时刻。控制器无法提供有效水平朝向时，记录省略最后三行字段，仍保留世界 XY 测量。足滑和真机制动距离需另行测量。
+
+### Which check held up confirmation? / 哪项条件最后达标？
+
+Look for the latest timestamp in `stop_motion.last_unmet_sim_s`. Checks can overlap or tie. Only checks that failed at least once appear. An empty object means every applicable check passed at every sampled tick. Confirmation still requires 150 ms of continuous stability from `stable_since_sim_s`.
+
+在 `stop_motion.last_unmet_sim_s` 中找最晚的时刻。多项条件可以同时未达标，也可能并列最晚。只记录出现过未达标的项。空对象表示每次采样时适用的条件都通过了。从 `stable_since_sim_s` 起仍须连续稳定 150 毫秒才确认。
+
+| Check | Pass condition / 达标条件 |
+| --- | --- |
+| `phase_ready` | Controller phase is `ready`. 控制器已回到就绪阶段。 |
+| `feet_contact` | Both soles touch the floor. 双脚均触地，不要求两脚承重相同。 |
+| `feedback_settled` | Controller feedback has settled, when available. VD29 checks head return. 控制器提供反馈时才检查，VD29 检查头部回正与稳定。 |
+| `linear_speed` | 3D base speed below 0.03 m/s, including vertical motion. 机身三维线速度模长小于 0.03 米/秒，包含竖直分量。 |
+| `angular_speed` | 3D base angular speed below 0.15 rad/s. 机身三维角速度模长小于 0.15 弧度/秒。 |
 
 ## Learned-policy boundary / 学习策略边界
 

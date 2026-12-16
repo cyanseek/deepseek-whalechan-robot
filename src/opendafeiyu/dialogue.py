@@ -170,6 +170,7 @@ class _StopMotion:
     def __init__(self, low, phase, now, generation):
         self.origin = low.data.qpos[:2].copy()
         self.peak = 0.
+        self.last_unmet = {}
         self.request = dict(request_sim_s=float(now), request_generation=generation,
                             phase_at_request=phase, feet_contact_at_request=list(map(bool, low.contacts())),
                             initial_speed_xy_m_s=float(np.linalg.norm(low.data.qvel[:2])))
@@ -184,7 +185,10 @@ class _StopMotion:
                 self.request['request_forward_xy'] = self.axes[0].tolist()
                 self.peak_forward = self.peak_backward = self.peak_lateral = 0.
 
-    def sample(self, data):
+    def sample(self, data, now, checks):
+        for name, passed in checks.items():
+            if not passed:
+                self.last_unmet[name] = float(now)
         delta = data.qpos[:2] - self.origin
         self.peak = max(self.peak, float(np.linalg.norm(delta)))
         if self.axes is not None:
@@ -196,6 +200,7 @@ class _StopMotion:
     def report(self, data, stable_since):
         delta = data.qpos[:2] - self.origin
         result = dict(**self.request, stable_since_sim_s=float(stable_since),
+                      last_unmet_sim_s=self.last_unmet.copy(),
                       final_speed_xy_m_s=float(np.linalg.norm(data.qvel[:2])),
                       displacement_xy_m=delta.tolist(), peak_distance_xy_m=self.peak)
         if self.axes is not None:
@@ -260,24 +265,30 @@ class InteractionController:
                 self._stop_motion = _StopMotion(self.low, phase, now, self.generation)
         self.event(now, 'stop_requested', route=route, repeated=repeated)
 
-    def _stop_supported(self):
-        return (self.low.phase == 'ready' and all(self.low.contacts())
-                and (not hasattr(self.low, 'feedback_settled') or self.low.feedback_settled()))
+    def _support_checks(self):
+        checks = dict(phase_ready=self.low.phase == 'ready', feet_contact=all(self.low.contacts()))
+        if hasattr(self.low, 'feedback_settled'):
+            checks['feedback_settled'] = self.low.feedback_settled()
+        return checks
 
-    def _stop_speed_ok(self):
-        return (np.linalg.norm(self.low.data.qvel[:3]) < .03
-                and np.linalg.norm(self.low.data.qvel[3:6]) < .15)
+    def _speed_checks(self):
+        velocity = self.low.data.qvel
+        return dict(linear_speed=np.linalg.norm(velocity[:3]) < .03,
+                    angular_speed=np.linalg.norm(velocity[3:6]) < .15)
 
-    def _settled(self):
-        # This also travels in JSON events. Never expose a NumPy scalar.
-        return bool(self._stop_supported() and self._stop_speed_ok())
+    def _stop_checks(self):
+        checks = self._support_checks()
+        # A measured stop needs concurrent failures even before both feet land.
+        if self._stop_motion is not None or all(checks.values()):
+            checks.update(self._speed_checks())
+        return checks
 
     def _stop_lost(self, now):
         # Only debounce velocity noise *after* a confirmed stop. Support
         # loss, head motion and a new stop input always get a fresh check.
-        if not self._stop_supported():
+        if not all(self._support_checks().values()):
             return True
-        if self._stop_speed_ok():
+        if all(self._speed_checks().values()):
             self.moving_since = None
         elif self.moving_since is None:
             self.moving_since = now
@@ -304,7 +315,7 @@ class InteractionController:
         # Retries still supersede older replies, but must not restart the
         # physical settling window or cancel an already returning head.
         repeat_stop = word in STOP_WORDS and (
-            self.status == 'stopping' or (self.status == 'stopped' and self._settled()))
+            self.status == 'stopping' or (self.status == 'stopped' and all(self._stop_checks().values())))
         self.generation += 1
         if not repeat_stop:
             self._halt(now)
@@ -425,9 +436,10 @@ class InteractionController:
                     self.reply = '完成啦。'
         self.low.update(command, low_status)
         if self.stop_requested is not None:
+            checks = self._stop_checks()
             if self._stop_motion is not None:
-                self._stop_motion.sample(self.low.data)
-            if self._settled():
+                self._stop_motion.sample(self.low.data, now, checks)
+            if all(checks.values()):
                 if self.stable_since is None: self.stable_since = now
                 if now-self.stable_since >= .15:
                     fields = {}

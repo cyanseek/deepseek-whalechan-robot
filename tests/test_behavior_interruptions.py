@@ -161,6 +161,53 @@ def test_pause_motion_keeps_first_sample_and_peak_after_return(feet):
     assert motion['displacement_xy_m'] == pytest.approx([.01, 0.])
     assert motion['peak_distance_xy_m'] == pytest.approx(.05)
     assert 'request_forward_xy' not in motion  # No heading from this controller.
+    expected = {'phase_ready': 1.1, 'linear_speed': 1.1}
+    if not all(feet):
+        expected['feet_contact'] = 1.1
+    assert motion['last_unmet_sim_s'] == expected
+
+
+def test_stop_records_overlapping_checks_and_a_late_speed_spike_across_retries():
+    control = straight_controller()
+    low = control.low
+    low.data.qpos = np.zeros(3)
+    low.phase = 'swing'
+    low.contacts = lambda: (False, True)
+    low.feedback_settled = lambda: np.bool_(False)
+    low.data.qvel[[2, 4]] = [.03, .15]  # Vertical and pitch speeds at the limits.
+    control.submit('停一下', 1.)
+    control.tick({}, 1.)
+    low.contacts = lambda: (True, True)
+    low.data.qvel[:] = 0.
+    control.tick({}, 1.1)
+    low.phase = 'ready'
+    control.tick({}, 1.2)
+    low.feedback_settled = lambda: True
+    control.tick({}, 1.3)
+    control.submit('暂停', 1.35)
+    low.data.qvel[3] = .16
+    control.tick({}, 1.4)
+    low.data.qvel[:] = 0.
+    control.tick({}, 1.5)
+    assert control.status == 'stopping'
+    control.tick({}, 1.66)
+
+    events = json.loads(json.dumps(control.events, allow_nan=False))
+    stop, = [e for e in events if e['event'] == 'supported_stop']
+    motion = stop['stop_motion']
+    assert motion['stable_since_sim_s'] == 1.5
+    assert motion['last_unmet_sim_s'] == {
+        'phase_ready': 1.1, 'feet_contact': 1., 'feedback_settled': 1.2,
+        'linear_speed': 1., 'angular_speed': 1.4,
+    }
+
+    control.submit('挥手', 2.)
+    control.submit('停一下', 2.1)
+    control.tick({}, 2.1)
+    control.tick({}, 2.26)
+    first, second = [e['stop_motion'] for e in control.events if e['event'] == 'supported_stop']
+    assert first == motion
+    assert second['last_unmet_sim_s'] == {}
 
 
 def test_stop_offsets_keep_the_first_heading_through_turn_and_retry():
