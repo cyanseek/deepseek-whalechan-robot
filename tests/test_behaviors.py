@@ -23,6 +23,20 @@ def advance(m,d,c,seconds):
         assert c.low.phase!='failed'
         assert np.all(abs(d.actuator_force)<=m.actuator_forcerange[:,1]+1e-7)
 
+def test_body_angular_velocity_at_a_quarter_turn(scene):
+    m, d, c = runtime(scene)
+    # A half-turn of the model faces world +Y, with left along world -X.
+    start = m.qpos0.copy()
+    start[3:7] = [0., 0., 0., 1.]
+    end = start.copy()
+    dt = .001
+    world_delta = np.empty(4)
+    mujoco.mju_axisAngle2Quat(world_delta, np.array([2., 1., 2.]) / 3., .3 * dt)
+    mujoco.mju_mulQuat(end[3:7], world_delta, start[3:7])
+    mujoco.mj_differentiatePos(m, d.qvel, dt, start, end)
+    np.testing.assert_allclose(c.low.base_angular_velocity(), [.1, -.2, .2], atol=1e-12)
+
+
 def test_sequence_pause_resume_finishes_only_on_feedback(scene):
     m,d,c=runtime(scene);advance(m,d,c,3)
     c.submit('打个招呼',float(d.time));advance(m,d,c,1)

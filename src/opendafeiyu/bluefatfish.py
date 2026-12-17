@@ -246,6 +246,10 @@ class NativeController:
         """Project the body's forward axis using the same pose as the base position."""
         return (rot(self.data.qpos[3:7]) @ R_FORWARD.T)[:2, 0]
 
+    def base_angular_velocity(self):
+        """Free-joint angular velocity about body forward, left and up (rad/s)."""
+        return R_FORWARD @ self.data.qvel[3:6]
+
     def contacts(self):
         foot_geoms = [self.model.geom(side+'_sole').id for side in ('left','right')]
         floor = self.model.geom('floor').id

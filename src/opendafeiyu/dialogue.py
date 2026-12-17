@@ -171,6 +171,7 @@ class _StopMotion:
         self.origin = low.data.qpos[:2].copy()
         self.peak = 0.
         self.last_unmet = {}
+        self.last_angular_velocity = None
         self.request = dict(request_sim_s=float(now), request_generation=generation,
                             phase_at_request=phase, feet_contact_at_request=list(map(bool, low.contacts())),
                             initial_speed_xy_m_s=float(np.linalg.norm(low.data.qvel[:2])))
@@ -185,11 +186,14 @@ class _StopMotion:
                 self.request['request_forward_xy'] = self.axes[0].tolist()
                 self.peak_forward = self.peak_backward = self.peak_lateral = 0.
 
-    def sample(self, data, now, checks):
+    def sample(self, low, now, checks):
         for name, passed in checks.items():
             if not passed:
                 self.last_unmet[name] = float(now)
-        delta = data.qpos[:2] - self.origin
+        if not checks['angular_speed'] and hasattr(low, 'base_angular_velocity'):
+            roll, pitch, yaw = map(float, low.base_angular_velocity())
+            self.last_angular_velocity = dict(roll=roll, pitch=pitch, yaw=yaw)
+        delta = low.data.qpos[:2] - self.origin
         self.peak = max(self.peak, float(np.linalg.norm(delta)))
         if self.axes is not None:
             forward, left = (self.axes @ delta).tolist()
@@ -203,6 +207,8 @@ class _StopMotion:
                       last_unmet_sim_s=self.last_unmet.copy(),
                       final_speed_xy_m_s=float(np.linalg.norm(data.qvel[:2])),
                       displacement_xy_m=delta.tolist(), peak_distance_xy_m=self.peak)
+        if self.last_angular_velocity is not None:
+            result['last_unmet_angular_velocity_rad_s'] = self.last_angular_velocity
         if self.axes is not None:
             forward, left = (self.axes @ delta).tolist()
             result.update(forward_displacement_m=forward, lateral_displacement_m=left,
@@ -438,7 +444,7 @@ class InteractionController:
         if self.stop_requested is not None:
             checks = self._stop_checks()
             if self._stop_motion is not None:
-                self._stop_motion.sample(self.low.data, now, checks)
+                self._stop_motion.sample(self.low, now, checks)
             if all(checks.values()):
                 if self.stable_since is None: self.stable_since = now
                 if now-self.stable_since >= .15:

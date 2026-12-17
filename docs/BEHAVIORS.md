@@ -91,6 +91,10 @@ Look for the latest timestamp in `stop_motion.last_unmet_sim_s`. Checks can over
 | `linear_speed` | 3D base speed below 0.03 m/s, including vertical motion. 机身三维线速度模长小于 0.03 米/秒，包含竖直分量。 |
 | `angular_speed` | 3D base angular speed below 0.15 rad/s. 机身三维角速度模长小于 0.15 弧度/秒。 |
 
+When the controller exposes body axes and the angular speed check fails, `stop_motion.last_unmet_angular_velocity_rad_s` records the signed components at `last_unmet_sim_s.angular_speed`. The axes are forward (`roll`), left (`pitch`) and up (`yaw`) at that instant. The limit applies to the vector magnitude, so several smaller components can exceed it together.
+
+控制器提供机身坐标系且角速度检查未通过时，`stop_motion.last_unmet_angular_velocity_rad_s` 记录 `last_unmet_sim_s.angular_speed` 时刻的有符号角速度，单位为弧度/秒。三个分量分别绕当时的机身前轴（`roll`）、左轴（`pitch`）和上轴（`yaw`）。即使各分量都小于限值，合成后的模长仍可能超限。
+
 ## Learned-policy boundary / 学习策略边界
 
 `opendafeiyu.policy_bundle` and `tools/check_policy_bundle.py` bind a TorchScript policy to body/home SHA256, MuJoCo version, actuator joint order, observation schema, frequency and action scaling. Wrong bindings and nonfinite observations/actions are rejected; no fallback controller is silently substituted. Torch is optional and imported only by `TorchPolicy`.
