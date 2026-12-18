@@ -100,6 +100,10 @@ Install `requirements-contact.txt` for the optional contact controller. [Text in
 
 This command runs an offline external text client and native physics for 46 simulated seconds. Read `client.json` and `native/run.json`, inspect `native/simulation.mp4`, and compare planner steps with independent `metrics.confirmed_steps_by_foot` and `metrics.alternating_transitions`. The local endpoint is selected by the runner and recorded in `native/endpoint.json`. No API configuration is read by this offline entry.
 
+To compare starting sides, repeat with `--first-foot left` and a new output directory. The demo and `tools/run_dialogue.py` on VD28/VD29 default to `right`. Read `first_foot` for the setting and `metrics.footstep_events` for observed landings.
+
+对比起步侧时，用 `--first-foot left` 和新目录重跑。演示及 VD28、VD29 的 `tools/run_dialogue.py` 默认右脚先迈。用 `first_foot` 核对配置，用 `metrics.footstep_events` 核对实测落步。
+
 Motion learning, voice input and hardware milestones are described in [ROADMAP.md](ROADMAP.md).
 
 ## Experimental policy training

@@ -17,12 +17,15 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--video', action='store_true')
     parser.add_argument('--fps', type=int, choices=(30, 60), default=30)
+    parser.add_argument('--first-foot', choices=('left', 'right'), default='right',
+                        help='First swing foot (default: right)')
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     shutil.copy2(__file__, out/'client-source.py')
     command = [sys.executable, '-X', 'utf8', str(ROOT/'tools/run_dialogue.py'),
                '--profile', 'VD29', '--behaviors', '--backend', 'commands',
+               '--first-foot', args.first_foot,
                '--seconds', '46', '--target-x', '.55', '--target-y', '.02',
                '--port', '0', '--input-source', 'automated_demo', '--foot-view',
                '--fps', str(args.fps), '--out', str(out/'native')]
@@ -68,6 +71,8 @@ def main():
                     not any(e['event'] == 'sequence_completed' for e in events) or
                     min(run['metrics']['confirmed_steps_by_foot']) < 1):
                 raise RuntimeError('Demo did not meet its measured completion conditions')
+            if run['metrics']['footstep_events'][0]['side'] != args.first_foot:
+                raise RuntimeError('First measured landing did not match the selected foot')
         except (Exception, KeyboardInterrupt) as exc:
             failure = type(exc).__name__+': '+str(exc)
         finally:

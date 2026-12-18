@@ -11,6 +11,10 @@ Install the matching character assets using [ASSETS.md](ASSETS.md), then add the
 ./Start-WhaleChan-ContactWalk.ps1 -Backend commands -Record
 ```
 
+Add `-FirstFoot left` to start with the left foot. VD28 and VD29 default to the right foot. See the [two-run comparison](BEHAVIORS.md#compare-the-first-step--切换起步脚) for the recorded setting and measured landings.
+
+加上 `-FirstFoot left` 可改为左脚先迈。VD28 和 VD29 默认右脚先迈。参见[起步脚对照](BEHAVIORS.md#compare-the-first-step--切换起步脚)，核对配置与实测落步。
+
 For real DeepSeek, fill the private configuration described in [INTERACTION.md](INTERACTION.md), then run:
 
 ```powershell

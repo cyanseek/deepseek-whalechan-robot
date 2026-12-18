@@ -30,6 +30,8 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--input-source', choices=['live_text','automated_demo'], default='live_text')
     parser.add_argument('--profile', choices=['VD25','VD26','VD28','VD29'], default='VD25')
+    parser.add_argument('--first-foot', choices=['left', 'right'],
+                        help='First swing foot for VD28 and VD29 (default: right)')
     parser.add_argument('--target-x', type=float, default=.48)
     parser.add_argument('--target-y', type=float, default=.06)
     parser.add_argument('--foot-view', action='store_true')
@@ -44,6 +46,10 @@ def main():
     parser.add_argument('--realtime', action='store_true')
     parser.add_argument('--behaviors', action='store_true', help='Enable feedback-driven routines and pause/resume')
     args = parser.parse_args()
+    if args.profile in ('VD28', 'VD29'):
+        args.first_foot = args.first_foot or 'right'
+    elif args.first_foot:
+        parser.error('--first-foot requires VD28 or VD29')
     if not 0 < args.seconds <= 600: parser.error('seconds must be in (0,600]')
     translator = DeepSeekClient(args.config) if args.backend == 'deepseek' else None
     args.out.mkdir(parents=True, exist_ok=False)
@@ -56,10 +62,10 @@ def main():
     d = mujoco.MjData(m); mujoco.mj_forward(m,d)
     if args.profile=='VD29':
         from opendafeiyu.bluefatfish_v29 import FeedbackController
-        low=FeedbackController(m,d,binding)
+        low=FeedbackController(m,d,binding,first_foot=args.first_foot)
     elif args.profile=='VD28':
         from opendafeiyu.bluefatfish_v28 import ContactWalkController
-        low=ContactWalkController(m,d,binding)
+        low=ContactWalkController(m,d,binding,first_foot=args.first_foot)
     else:
         low = (MeasuredStepController if args.profile=='VD26' else LivelyController)(m,d,binding)
     control_stride=getattr(low,'control_stride',10)
@@ -240,7 +246,8 @@ def main():
                     foot_renderer.update_scene(d,camera=foot_camera,scene_option=foot_option)
                     frame.paste(Image.fromarray(foot_renderer.render()),(16,480))
                     draw.rectangle((16,446,336,480),fill=(20,29,43))
-                    draw.text((22,450),'物理脚部：同一实时仿真状态',font=small,fill='white')
+                    label = {'left': '设定左脚先迈', 'right': '设定右脚先迈'}.get(args.first_foot, '同一实时仿真状态')
+                    draw.text((22,450),'物理脚部 · '+label,font=small,fill='white')
                 draw.rectangle((0,690,1280,720),fill=(20,29,43))
                 left,right=detail['confirmed_steps_by_foot']
                 clearance='/'.join(f'{height*1000:z.1f}' for height in detail['clearance_m'])
@@ -276,6 +283,8 @@ def main():
             'control':'one simulation-thread owner; asynchronous language intents; '+('contact-constrained inverse dynamics / prescribed straight gait' if args.profile in ('VD28','VD29') else 'explicit IK/PD'),
             'max_solver_constraint_residual':getattr(low,'solver_residual',None),
             'model':translator.model if translator else None,'events':interaction.events,'motion_events':low.events}
+        if args.first_foot:
+            report['first_foot'] = args.first_foot
         (args.out/'run.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
         (args.out/'samples.json').write_text(json.dumps(samples,ensure_ascii=False),encoding='utf-8')
         if failure and hasattr(low,'solver_debug'):np.savez_compressed(args.out/'qp-at-failure.npz',**low.solver_debug)

@@ -17,8 +17,12 @@ class ContactWalkController(MeasuredStepController):
     interaction_jump = False
     navigation_bearing_limit = .25  # Straight corridor only; VD26 retains turns/hops.
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, first_foot='right', **kwargs):
+        if first_foot not in ('left', 'right'):
+            raise ValueError("first_foot must be 'left' or 'right'")
         super().__init__(*args, **kwargs)
+        # Select once. Only a completed landing advances the swing side.
+        self.swing = 0 if first_foot == 'left' else 1
         self.shift_seconds = .5
         self.swing_seconds = .6
         self.center_seconds = .3

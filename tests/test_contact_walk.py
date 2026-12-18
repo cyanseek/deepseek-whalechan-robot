@@ -16,10 +16,10 @@ def built():
     return build_scene()
 
 
-def runtime(built):
+def runtime(built, **options):
     m, _, _, b = built
     d = mujoco.MjData(m); mujoco.mj_forward(m, d)
-    low = ContactWalkController(m, d, b)
+    low = ContactWalkController(m, d, b, **options)
     return m, d, low, MotionMetrics(m, low)
 
 
@@ -43,8 +43,9 @@ def advance(m, d, low, metrics, seconds, command=None, interaction=None):
             assert not metrics.other_floor
 
 
-def test_real_foot_lift_and_stop_resume_without_state_writes(built):
-    m, d, low, metrics = runtime(built)
+@pytest.mark.parametrize('options, expected', [({}, 'right'), ({'first_foot': 'left'}, 'left')])
+def test_real_foot_lift_and_stop_resume_without_state_writes(built, options, expected):
+    m, d, low, metrics = runtime(built, **options)
     advance(m, d, low, metrics, 3)
     moving = np.array([.12, 0, 0, 0, 0, 0, 0])
     advance(m, d, low, metrics, 4, moving)
@@ -54,6 +55,8 @@ def test_real_foot_lift_and_stop_resume_without_state_writes(built):
     advance(m, d, low, metrics, 2)
     assert low.phase == 'ready' and all(low.contacts())
     assert low.steps_completed <= before+1
+    landed = [e['side'] for e in metrics.report()['footstep_events']]
+    assert landed[0] == expected
     before = low.steps_completed
     advance(m, d, low, metrics, 4, moving)
     advance(m, d, low, metrics, 2)
@@ -63,7 +66,28 @@ def test_real_foot_lift_and_stop_resume_without_state_writes(built):
     # Sensor-derived footfalls independently confirm bilateral stepping.
     assert min(metrics.report()['confirmed_steps_by_foot']) >= 1
     assert metrics.report()['alternating_transitions'] >= 1
+    sides = [e['side'] for e in metrics.report()['footstep_events']]
+    assert len(sides) > len(landed)
+    assert all(a != b for a, b in zip(sides, sides[1:]))
     assert low.solver_residual < 1e-4
+
+
+def test_invalid_first_foot_is_rejected(built):
+    with pytest.raises(ValueError, match='first_foot'):
+        runtime(built, first_foot='either')
+
+
+def test_stopping_before_liftoff_keeps_the_selected_foot(built):
+    m, d, low, metrics = runtime(built, first_foot='left')
+    moving = np.array([.12, 0, 0, 0, 0, 0, 0])
+    advance(m, d, low, metrics, 3)
+    advance(m, d, low, metrics, .25, moving)
+    assert low.phase == 'shift'
+    low.cancel()
+    advance(m, d, low, metrics, 1)
+    assert low.phase == 'ready' and not metrics.report()['footstep_events']
+    advance(m, d, low, metrics, 1.5, moving)
+    assert [e['side'] for e in metrics.report()['footstep_events']] == ['left']
 
 
 def test_slip_measurement_preserves_left_and_right_identity(built):

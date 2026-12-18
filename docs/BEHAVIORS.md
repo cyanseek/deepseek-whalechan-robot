@@ -14,6 +14,27 @@ Run a complete 46-second walk → pause → resume → wave/tail/nod sequence wi
 
 The offline demo needs the character assets and `requirements-contact.txt`. It records the native video and physical measurements in `native/`, and the inputs/outcome in `client.json`. A fresh output directory is required. Simulation time and elapsed wall time are recorded separately. The interactive panel accepts your own text inputs instead of this prescribed test schedule.
 
+### Compare the first step / 切换起步脚
+
+The demo starts with the right foot by default. Repeat it with the left foot to check whether a stumble follows the same foot or the same step number. Compare the first confirmed landings in both runs.
+
+默认右脚先迈。用左脚起步再跑一次，对照两次实测落步顺序，检查晃动是否跟着某只脚或某一步出现。
+
+```powershell
+./.venv-sim/Scripts/python.exe tools/run_behavior_demo.py --first-foot left --out runs/behavior-left-01 --video
+foreach ($dir in 'runs/behavior-demo-01', 'runs/behavior-left-01') {
+    $run = Get-Content -Raw -Encoding utf8 "$dir/native/run.json" | ConvertFrom-Json
+    $run.first_foot
+    $run.metrics.footstep_events | Select-Object -First 4 side, landing_s, peak_clearance_m, advance_m
+}
+```
+
+For the interactive panel, add `-FirstFoot left` to the launch command. The setting selects the first swing only. Stopping during weight transfer preserves the pending foot. Once that foot lands, walking resumes with the opposite foot. `first_foot` records the setting. Check `metrics.footstep_events` for measured steps and the input times in `client.json` when comparing pauses.
+
+交互面板启动命令也支持 `-FirstFoot left`。起步脚只在启动时设置。移重期间叫停，恢复后仍由原定的脚迈步。该脚完成落地后，下一步换脚。`first_foot` 记录配置，实际落步看 `metrics.footstep_events`。对比暂停表现时，还要核对 `client.json` 中的指令时刻。
+
+## Interactive commands / 交互指令
+
 The VD29 panel adds **打个招呼** (wave → tail → nod), **看看左右**, **继续**, and **取消任务**. “停一下” requests supported stopping and retains remaining intentions. “继续” reacquires an approach target or restarts the interrupted gesture from its beginning after settling. “取消任务” discards future actions. A new motion or chat instruction replaces both active and paused intentions.
 
 Earlier profiles hide the two routines that require head motion. Typing either name reports `unsupported_profile_routine` and keeps the active or paused task intact.
