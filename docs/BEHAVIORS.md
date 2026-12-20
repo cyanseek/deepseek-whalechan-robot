@@ -25,7 +25,13 @@ The demo starts with the right foot by default. Repeat it with the left foot to 
 foreach ($dir in 'runs/behavior-demo-01', 'runs/behavior-left-01') {
     $run = Get-Content -Raw -Encoding utf8 "$dir/native/run.json" | ConvertFrom-Json
     $run.first_foot
-    $run.metrics.footstep_events | Select-Object -First 4 side, landing_s, peak_clearance_m, advance_m
+    $run.metrics.footstep_events | Select-Object -First 4 side, landing_s, peak_clearance_m, advance_m,
+        @{Name='loaded_ms'; Expression={
+            if ($null -ne $_.loaded_through_s) {
+                [math]::Round(1000 * ($_.loaded_through_s - $_.landing_s))
+            }
+        }},
+        first_unloaded_s
 }
 ```
 
@@ -129,3 +135,7 @@ Experimental weights require explicit opt-in. Contract validation checks interfa
 ## Measured footfalls / 独立落步计数
 
 `run.json.metrics` includes left/right loaded-contact slip and `confirmed_steps_by_foot`, separate from the planner's `steps_completed`. A measured forward step requires at least 3 mm clearance, 5 mm sole travel, 30 ms flight and 30 ms loaded landing. Short contact chatter cannot confirm another step; sample gaps over 50 ms discard pending footfalls. `alternating_transitions` and timestamped `footstep_events` allow bilateral gait inspection. These measurements describe the run; a counter alone does not establish overall walking qualification.
+
+**How long did the foot stay loaded?** In each event, subtract `landing_s` from `loaded_through_s` for the span from touchdown to the last consecutive loaded sample, including the confirmation period. The demo checks for at least one sole–floor contact with normal force above 0.1 N every 10 ms, even after a pause. `first_unloaded_s` marks the next sample without that load. It can reflect a planned lift or a brief dip in force. A later reload leaves both timestamps unchanged. If the recording ends or a sampling gap exceeds 50 ms before an unload is observed, this field stays `null`.
+
+**落地后持续承重了多久？** 每次实测落步的 `loaded_through_s - landing_s` 是从落地到最后一个连续承重样本的时长，包含确认落步所需的 30 毫秒。演示每 10 毫秒检查一次，只要该脚有一个鞋底与地面的接触点法向力大于 0.1 牛，就记为承重。暂停后仍会测量。`first_unloaded_s` 记录首次不满足条件的采样时刻，可能是正常抬脚，也可能只是受力短暂减小。再次承重不会改写这两个时刻。如果在观察到卸载前采样结束或间隔超过 50 毫秒，该字段保持 `null`。

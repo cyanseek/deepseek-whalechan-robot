@@ -104,6 +104,10 @@ To compare starting sides, repeat with `--first-foot left` and a new output dire
 
 对比起步侧时，用 `--first-foot left` 和新目录重跑。演示及 VD28、VD29 的 `tools/run_dialogue.py` 默认右脚先迈。用 `first_foot` 核对配置，用 `metrics.footstep_events` 核对实测落步。
 
+For [load after landing](BEHAVIORS.md#measured-footfalls--独立落步计数), compare `loaded_through_s - landing_s` on each step. A null `first_unloaded_s` means no loss of load was observed before sampling ended or broke.
+
+对比每一步的[连续承重](BEHAVIORS.md#measured-footfalls--独立落步计数)时，计算 `loaded_through_s - landing_s`。`first_unloaded_s` 为空表示在采样结束或中断前没有观察到卸载。
+
 Motion learning, voice input and hardware milestones are described in [ROADMAP.md](ROADMAP.md).
 
 ## Experimental policy training

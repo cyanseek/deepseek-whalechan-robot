@@ -77,7 +77,7 @@ class MotionMetrics:
         self.samples += 1
         return dict(clearance_m=clearance.tolist(), loaded_contact_speed_m_s=speeds,
                     loaded_contact_speed_by_foot_m_s=speeds_by_foot, tilt_rad=tilt,
-                    confirmed_steps_by_foot=self.footsteps.report()['confirmed_steps_by_foot'])
+                    confirmed_steps_by_foot=self.footsteps.confirmed_steps_by_foot)
 
     def report(self):
         delta = self.walk_end - self.walk_start if self.walk_start is not None else np.zeros(3)

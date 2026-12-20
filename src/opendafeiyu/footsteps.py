@@ -8,17 +8,23 @@ class FootstepTracker:
 
     Inputs are measured simulation quantities. Contact chatter shorter than 30 ms
     cannot confirm a landing. Samples more than 50 ms apart discard a pending step
-    because the unobserved interval cannot establish continuous support.
+    and end observation of any confirmed landing at its last loaded sample.
     """
     def __init__(self):
         self.last_time = None
         self.feet = [self._empty(), self._empty()]
         self.events = []
+        self._counts = [0, 0]
         self.gaps = 0
+
+    @property
+    def confirmed_steps_by_foot(self):
+        """Return a snapshot without copying the event history at each tick."""
+        return self._counts.copy()
 
     @staticmethod
     def _empty():
-        return dict(anchor=None, loaded_since=None, swing=None)
+        return dict(anchor=None, loaded_since=None, swing=None, active_landing=None)
 
     def sample(self, now, positions, clearance, loaded, forward, walking):
         positions = np.asarray(positions, dtype=float)
@@ -39,6 +45,14 @@ class FootstepTracker:
         self.last_time = now
         heading = forward / np.linalg.norm(forward)
         for side, state in enumerate(self.feet):
+            # Follow the first stretch of load even if walking has since stopped.
+            event = state['active_landing']
+            if event is not None:
+                if loaded[side]:
+                    event['loaded_through_s'] = now
+                else:
+                    event['first_unloaded_s'] = now
+                    state['active_landing'] = None
             if loaded[side]:
                 if state['loaded_since'] is None:
                     state['loaded_since'] = now
@@ -51,9 +65,13 @@ class FootstepTracker:
                         advance = float((point[:2] - swing['start'][:2]) @ swing['heading'])
                         if (landed - swing['time'] >= .03 - 1e-8 and
                                 swing['peak'] >= .003 and advance >= .005):
-                            self.events.append(dict(side=('left', 'right')[side],
+                            event = dict(side=('left', 'right')[side],
                                 takeoff_s=swing['time'], landing_s=landed, confirmed_s=now,
-                                peak_clearance_m=swing['peak'], advance_m=advance))
+                                loaded_through_s=now, first_unloaded_s=None,
+                                peak_clearance_m=swing['peak'], advance_m=advance)
+                            self.events.append(event)
+                            state['active_landing'] = event
+                            self._counts[side] += 1
                         state['swing'] = None
                 if now - state['loaded_since'] >= .03 - 1e-8:
                     state['anchor'] = positions[side].copy()
@@ -68,7 +86,7 @@ class FootstepTracker:
 
     def report(self):
         sides = [event['side'] for event in self.events]
-        return dict(confirmed_steps_by_foot=[sides.count('left'), sides.count('right')],
+        return dict(confirmed_steps_by_foot=self.confirmed_steps_by_foot,
                     alternating_transitions=sum(a != b for a, b in zip(sides, sides[1:])),
                     footstep_events=[dict(event) for event in self.events],
                     footstep_sampling_gaps=self.gaps,

@@ -66,9 +66,18 @@ def test_real_foot_lift_and_stop_resume_without_state_writes(built, options, exp
     # Sensor-derived footfalls independently confirm bilateral stepping.
     assert min(metrics.report()['confirmed_steps_by_foot']) >= 1
     assert metrics.report()['alternating_transitions'] >= 1
-    sides = [e['side'] for e in metrics.report()['footstep_events']]
+    events = metrics.report()['footstep_events']
+    sides = [e['side'] for e in events]
     assert len(sides) > len(landed)
     assert all(a != b for a, b in zip(sides, sides[1:]))
+    for event in events:
+        assert event['loaded_through_s'] >= event['confirmed_s']
+        if event['first_unloaded_s'] is None:
+            assert event['loaded_through_s'] == pytest.approx(d.time)
+        else:
+            assert event['first_unloaded_s'] - event['loaded_through_s'] == pytest.approx(.01)
+    for event, next_same_foot in zip(events, events[2:]):
+        assert event['first_unloaded_s'] <= next_same_foot['takeoff_s']
     assert low.solver_residual < 1e-4
 
 

@@ -50,3 +50,52 @@ def test_invalid_or_repeated_sample_rejected_without_mutating_state():
     with pytest.raises(ValueError):tracker.sample(.05,p,[float('nan'),0.],[True,True],[1.,0.],True)
     with pytest.raises(ValueError):tracker.sample(.04,p,[0.,0.],[True,True],[1.,0.],True)
     assert tracker.last_time==.04 and tracker.report()==before
+
+
+def test_first_unload_survives_recontact_and_stopping():
+    tracker, p = fixture()
+    swing(tracker, p, 0, .04)
+    snapshot = tracker.report()['footstep_events'][0]
+    assert snapshot['landing_s'] == pytest.approx(.13)
+    assert snapshot['loaded_through_s'] == pytest.approx(.17)
+    assert snapshot['first_unloaded_s'] is None
+
+    # A pause does not end measurement. Loss of load need not imply clearance.
+    for t, left in [(.18, True), (.19, False), (.20, True), (.21, False)]:
+        tracker.sample(t, p, [0., 0.], [left, True], [1., 0.], False)
+    event, = tracker.report()['footstep_events']
+    assert event['loaded_through_s'] == .18
+    assert event['first_unloaded_s'] == .19
+    assert snapshot['loaded_through_s'] == pytest.approx(.17)
+    assert snapshot['first_unloaded_s'] is None
+
+
+def test_each_landing_has_its_own_load_interval():
+    tracker, p = fixture()
+    swing(tracker, p, 1, .04)
+    counts = tracker.confirmed_steps_by_foot
+    swing(tracker, p, 0, .17)
+    swing(tracker, p, 1, .30)
+    first, second, third = tracker.report()['footstep_events']
+    assert first['loaded_through_s'] == pytest.approx(.30)
+    assert first['first_unloaded_s'] == pytest.approx(.31)
+    for event in second, third:
+        assert event['loaded_through_s'] == pytest.approx(.43)
+        assert event['first_unloaded_s'] is None
+    assert counts == [0, 1]
+    assert tracker.confirmed_steps_by_foot == [1, 2]
+
+
+@pytest.mark.parametrize('left', [True, False])
+def test_gap_ends_load_observation_without_inventing_an_unload(left):
+    tracker, p = fixture()
+    swing(tracker, p, 0, .04)
+    tracker.sample(.22, p, [0., 0.], [True, True], [1., 0.], False)
+    tracker.sample(.28, p, [0., 0.], [left, True], [1., 0.], False)
+    tracker.sample(.29, p, [0., 0.], [False, True], [1., 0.], False)
+    report = tracker.report()
+    event, = report['footstep_events']
+    assert event['loaded_through_s'] == .22
+    assert event['first_unloaded_s'] is None
+    assert report['footstep_sampling_gaps'] == 1
+    assert report['confirmed_steps_by_foot'] == [1, 0]
