@@ -25,7 +25,8 @@ The demo starts with the right foot by default. Repeat it with the left foot to 
 foreach ($dir in 'runs/behavior-demo-01', 'runs/behavior-left-01') {
     $run = Get-Content -Raw -Encoding utf8 "$dir/native/run.json" | ConvertFrom-Json
     $run.first_foot
-    $run.metrics.footstep_events | Select-Object -First 4 side, landing_s, peak_clearance_m, advance_m,
+    $run.metrics.footstep_events | Select-Object -First 4 side, first_load_s, landing_s,
+        transient_load_count, pre_load_speed_xy_m_s, peak_clearance_m, advance_m,
         @{Name='loaded_ms'; Expression={
             if ($null -ne $_.loaded_through_s) {
                 [math]::Round(1000 * ($_.loaded_through_s - $_.landing_s))
@@ -136,6 +137,14 @@ Experimental weights require explicit opt-in. Contract validation checks interfa
 
 `run.json.metrics` includes left/right loaded-contact slip and `confirmed_steps_by_foot`, separate from the planner's `steps_completed`. A measured forward step requires at least 3 mm clearance, 5 mm sole travel, 30 ms flight and 30 ms loaded landing. Short contact chatter cannot confirm another step; sample gaps over 50 ms discard pending footfalls. `alternating_transitions` and timestamped `footstep_events` allow bilateral gait inspection. These measurements describe the run; a counter alone does not establish overall walking qualification.
 
-**How long did the foot stay loaded?** In each event, subtract `landing_s` from `loaded_through_s` for the span from touchdown to the last consecutive loaded sample, including the confirmation period. The demo checks for at least one sole–floor contact with normal force above 0.1 N every 10 ms, even after a pause. `first_unloaded_s` marks the next sample without that load. It can reflect a planned lift or a brief dip in force. A later reload leaves both timestamps unchanged. If the recording ends or a sampling gap exceeds 50 ms before an unload is observed, this field stays `null`.
+**Did the foot touch down more than once?** For each confirmed step, `first_load_s` records the first loaded sample after takeoff. `landing_s` starts the uninterrupted load that confirmed the step. Subtract the two to measure the delay. `transient_load_count` counts earlier loaded intervals that ended before confirmation. Several consecutive loaded samples count as one interval.
+
+**第一次承重就站住了吗？** 每个已确认的落步事件中，`first_load_s` 是抬脚后首次测到承重的时刻，`landing_s` 是通过确认的那段连续承重的起点。两者相减可得延迟。`transient_load_count` 统计此前未持续到确认就中断的承重段数。相邻的多个承重样本只算一段。
+
+`pre_load_speed_xy_m_s` estimates horizontal speed from the last two unloaded positions of the sole geometry center before `first_load_s`, using their actual time interval. It is `null` with fewer than two samples. Check loaded contact-point slip separately.
+
+`pre_load_speed_xy_m_s` 用首次承重前最后两个未承重样本的鞋底几何中心水平位移和实际时间间隔估算速度，单位为米每秒。样本少于两个时返回 `null`。承重后的接触点滑动需单独查看。
+
+**How long did the foot stay loaded?** In each event, subtract `landing_s` from `loaded_through_s` for the span through the last consecutive loaded sample, including the confirmation period. The demo checks for at least one sole–floor contact with normal force above 0.1 N every 10 ms, even after a pause. `first_unloaded_s` marks the next sample without that load. It can reflect a planned lift or a brief dip in force. A later reload leaves both timestamps unchanged. If the recording ends or a sampling gap exceeds 50 ms before an unload is observed, this field stays `null`.
 
 **落地后持续承重了多久？** 每次实测落步的 `loaded_through_s - landing_s` 是从落地到最后一个连续承重样本的时长，包含确认落步所需的 30 毫秒。演示每 10 毫秒检查一次，只要该脚有一个鞋底与地面的接触点法向力大于 0.1 牛，就记为承重。暂停后仍会测量。`first_unloaded_s` 记录首次不满足条件的采样时刻，可能是正常抬脚，也可能只是受力短暂减小。再次承重不会改写这两个时刻。如果在观察到卸载前采样结束或间隔超过 50 毫秒，该字段保持 `null`。

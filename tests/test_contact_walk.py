@@ -71,6 +71,10 @@ def test_real_foot_lift_and_stop_resume_without_state_writes(built, options, exp
     assert len(sides) > len(landed)
     assert all(a != b for a, b in zip(sides, sides[1:]))
     for event in events:
+        assert event['takeoff_s'] < event['first_load_s'] <= event['landing_s']
+        assert (event['transient_load_count'] == 0) == (event['first_load_s'] == event['landing_s'])
+        if event['first_load_s'] - event['takeoff_s'] > .010001:
+            assert 0 <= event['pre_load_speed_xy_m_s'] < np.inf
         assert event['loaded_through_s'] >= event['confirmed_s']
         if event['first_unloaded_s'] is None:
             assert event['loaded_through_s'] == pytest.approx(d.time)

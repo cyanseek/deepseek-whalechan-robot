@@ -28,6 +28,44 @@ def test_landing_chatter_counts_one_step_and_both_sides_alternate():
     assert r['confirmed_steps_by_foot']==[1,1]
     assert r['alternating_transitions']==1
     assert all(x['confirmed_s']-x['landing_s']>=.03-1e-8 for x in r['footstep_events'])
+    left, right = r['footstep_events']
+    assert left['first_load_s'] == pytest.approx(.08)
+    assert left['transient_load_count'] == 1
+    assert right['first_load_s'] == right['landing_s']
+    assert right['transient_load_count'] == 0
+
+
+def test_pre_load_speed_uses_last_two_unloaded_samples_before_any_touch():
+    tracker, p = fixture()
+    # Reuse the live position buffer. The last airborne interval is 20 ms.
+    for t, x, y, z in [(.05, 0., 0., .004), (.06, .010, 0., .009), (.08, .013, .004, .003)]:
+        p[0] = [x, y, z]
+        tracker.sample(t, p, [z, 0.], [False, True], [1., 0.], True)
+    # Two brief load intervals, including one that lasts more than one tick.
+    for tick in range(9, 20):
+        p[0] = [tick*.002, .004, 0.]
+        tracker.sample(tick*.01, p, [0., 0.], [tick in (9, 10, 13) or tick >= 16, True],
+                       [1., 0.], False)
+    event, = tracker.report()['footstep_events']
+    assert event['first_load_s'] == pytest.approx(.09)
+    assert event['transient_load_count'] == 2
+    assert event['pre_load_speed_xy_m_s'] == pytest.approx(.005/.02)
+    assert event['landing_s'] == pytest.approx(.16)
+    assert event['confirmed_s'] == pytest.approx(.19)
+    assert event['advance_m'] == pytest.approx(.032)
+    assert event['first_unloaded_s'] is None
+
+
+def test_single_unloaded_sample_cannot_measure_incoming_speed():
+    tracker, p = fixture()
+    tracker.sample(.05, p, [0., .006], [True, False], [1., 0.], True)
+    p[1, 0] += .02
+    for t in (.09, .12):
+        tracker.sample(t, p, [0., 0.], [True, True], [1., 0.], False)
+    event, = tracker.report()['footstep_events']
+    assert event['pre_load_speed_xy_m_s'] is None
+    assert event['first_load_s'] == event['landing_s'] == .09
+    assert event['transient_load_count'] == 0
 
 
 @pytest.mark.parametrize('height,advance',[(.001,.03),(.006,0),(.006,-.02)])
@@ -66,6 +104,8 @@ def test_first_unload_survives_recontact_and_stopping():
     event, = tracker.report()['footstep_events']
     assert event['loaded_through_s'] == .18
     assert event['first_unloaded_s'] == .19
+    assert event['transient_load_count'] == 0
+    assert event['pre_load_speed_xy_m_s'] == 0.
     assert snapshot['loaded_through_s'] == pytest.approx(.17)
     assert snapshot['first_unloaded_s'] is None
 

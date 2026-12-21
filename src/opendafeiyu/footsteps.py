@@ -1,5 +1,7 @@
 """Measure footfalls from contact and sole motion, independently of planner counters."""
 import math
+from collections import deque
+
 import numpy as np
 
 
@@ -25,6 +27,13 @@ class FootstepTracker:
     @staticmethod
     def _empty():
         return dict(anchor=None, loaded_since=None, swing=None, active_landing=None)
+
+    @staticmethod
+    def _incoming_speed(samples):
+        if len(samples) < 2:
+            return None
+        (t0, xy0), (t1, xy1) = samples
+        return float(np.linalg.norm(xy1 - xy0) / (t1 - t0))
 
     def sample(self, now, positions, clearance, loaded, forward, walking):
         positions = np.asarray(positions, dtype=float)
@@ -58,6 +67,8 @@ class FootstepTracker:
                     state['loaded_since'] = now
                 swing = state['swing']
                 if swing is not None:
+                    if swing['first_load'] is None:
+                        swing['first_load'] = now
                     if swing['landing'] is None:
                         swing['landing'] = (now, positions[side].copy())
                     landed, point = swing['landing']
@@ -67,6 +78,9 @@ class FootstepTracker:
                                 swing['peak'] >= .003 and advance >= .005):
                             event = dict(side=('left', 'right')[side],
                                 takeoff_s=swing['time'], landing_s=landed, confirmed_s=now,
+                                first_load_s=swing['first_load'],
+                                transient_load_count=swing['transient_loads'],
+                                pre_load_speed_xy_m_s=self._incoming_speed(swing['incoming']),
                                 loaded_through_s=now, first_unloaded_s=None,
                                 peak_clearance_m=swing['peak'], advance_m=advance)
                             self.events.append(event)
@@ -79,10 +93,17 @@ class FootstepTracker:
                 state['loaded_since'] = None
                 if state['swing'] is None and state['anchor'] is not None and walking:
                     state['swing'] = dict(time=now, start=state['anchor'].copy(),
-                                          heading=heading.copy(), peak=0., landing=None)
-                if state['swing'] is not None:
-                    state['swing']['landing'] = None
-                    state['swing']['peak'] = max(state['swing']['peak'], float(clearance[side]))
+                                          heading=heading.copy(), peak=0., landing=None,
+                                          first_load=None, transient_loads=0, incoming=deque(maxlen=2))
+                swing = state['swing']
+                if swing is not None:
+                    # Freeze the approach samples at first load, even if the foot rebounds.
+                    if swing['first_load'] is None:
+                        swing['incoming'].append((now, positions[side, :2].copy()))
+                    if swing['landing'] is not None:
+                        swing['transient_loads'] += 1
+                        swing['landing'] = None
+                    swing['peak'] = max(swing['peak'], float(clearance[side]))
 
     def report(self):
         sides = [event['side'] for event in self.events]
