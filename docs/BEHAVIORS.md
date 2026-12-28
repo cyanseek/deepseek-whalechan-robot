@@ -14,6 +14,35 @@ Run a complete 46-second walk → pause → resume → wave/tail/nod sequence wi
 
 The offline demo needs the character assets and `requirements-contact.txt`. It records the native video and physical measurements in `native/`, and the inputs/outcome in `client.json`. A fresh output directory is required. Simulation time and elapsed wall time are recorded separately. The interactive panel accepts your own text inputs instead of this prescribed test schedule.
 
+### Green light
+
+Watch two interruptions during swing. The first is a change in the scene. The second is a text command. The robot can resume by sight after the first one. Only a new user instruction can end the second pause.
+
+先用下面的命令跑一段 30 秒的离线示例。第一次摆脚时熄灯，机器人收步，重新看见绿灯后走近红标记。第二次摆脚时收到“停一下”，即使绿灯重新亮起也要等“继续”。到达并站稳后，测试客户端再请她挥手和点头。
+
+```powershell
+./.venv-sim/Scripts/python.exe tools/run_behavior_demo.py --green-light --video --out runs/light-right-01
+./.venv-sim/Scripts/python.exe tools/run_behavior_demo.py --green-light --first-foot left --video --out runs/light-left-01
+```
+
+To try it yourself, launch the local panel. Select **过来** (`come`), then **亮绿灯** (light on). **熄灯** darkens the marker. Try **停一下** (`stop`), toggle the lamp, then **继续** (`resume`). **取消任务** (`cancel`) clears the walk. The ordinary behavior launcher keeps its existing controls when the switch is absent.
+
+自己操作时，点击“过来”再点“亮绿灯”。试试在迈步时点“熄灯”，或先点“停一下”再反复开关灯。“取消任务”会清除这次行走。以下开关只用于 VD29 离线指令模式。
+
+```powershell
+./Start-WhaleChan-Behaviors.ps1 -Backend commands -GreenLight -Record
+```
+
+**What the camera decides.** The controller requires the red destination and a green marker to its right in three distinct exposures after a request. It checks the image at 10 Hz. Repeated control ticks do not count as new frames. A missing marker, stale image (over 150 ms) or camera gap triggers a supported stop. Support and low speed must hold together for at least 150 ms. The current step may still land. After a manual pause, `resume` requires three new frames. The 60-second simulated approach budget spans lamp changes. An explicit resume gets a fresh budget. A new gesture replaces the walk.
+
+**Loopback API.** With `tools/run_dialogue.py --profile VD29 --backend commands --behaviors --green-light`, use a fresh `--out` path. POST JSON `{"on":true}` or `{"on":false}` to `/signal` to change the simulated marker. This endpoint changes only its color. Use `/command` with `{"text":"come"}` to request a walk. The green marker cannot be selected as a destination in this mode. The `/sequence` endpoint accepts gestures only. For the straight corridor use `--target-x .55 --target-y .02` as in the demo.
+
+**How to verify.** Compare `scene_signal`, `green_light_hold`, `supported_stop`, `green_light_go` and `arrived` in `native/run.json`. Check `metrics.footstep_events` for measured landings, `native/samples.json` for the detected colors and `behavior.green_light` for accepted frames. The automated client waits for a foot to clear the floor by at least 2 mm before each interruption. It checks that one measured step was in progress and no new step began before permission returned. It also checks for settled stops, arrival, measured steps on both feet and a completed greeting. The simulation uses scripted offline text without speech or a model call.
+
+信号灯只会改变场景的颜色。连续三张新画面中都要出现红标记和右侧绿灯，控制器才允许出发。图像间隔超过 150 毫秒、图像过旧或任一标记消失都会触发收步。要确认双脚支撑和低速持续至少 150 毫秒，停稳时间还包括当前一步的落地。颜色判断针对本场景，其他同色物体也可能造成误判。这是仿真交互功能，不能用作实机安全急停。
+
+Color thresholds are specific to this simulated scene. Similar-colored objects can mislead the detector. This is a demonstration of interaction in simulation, with no hardware safety guarantee.
+
 ### Compare the first step / 切换起步脚
 
 The demo starts with the right foot by default. Repeat it with the left foot to check whether a stumble follows the same foot or the same step number. Compare the first confirmed landings in both runs.

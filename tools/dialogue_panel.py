@@ -10,7 +10,9 @@ import urllib.request
 from PIL import Image,ImageTk
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--port',type=int,default=18852);p.add_argument('--profile',choices=['VD25','VD26','VD28','VD29'],default='VD25');p.add_argument('--behaviors',action='store_true');args=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--port',type=int,default=18852);p.add_argument('--profile',choices=['VD25','VD26','VD28','VD29'],default='VD25');p.add_argument('--behaviors',action='store_true')
+    p.add_argument('--green-light', action='store_true')
+    args=p.parse_args()
     endpoint=f'http://127.0.0.1:{args.port}'
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
     root=tk.Tk();root.title('鲸鱼娘 · '+args.profile+' 具身仿真交互');root.geometry('1100x790')
@@ -22,7 +24,7 @@ def main():
     jobs=queue.Queue();updates=queue.Queue(maxsize=2);closed=threading.Event()
     def send(value=None):
         value=value if value is not None else text.get()
-        if value.strip():jobs.put(value);text.set('')
+        if value.strip():jobs.put(('/command', {'text': value}));text.set('')
     ttk.Button(row,text='发送',command=send).pack(side='left',padx=6);entry.bind('<Return>',lambda e:send())
     ttk.Button(row,text='新对话',command=lambda:send('新对话')).pack(side='left',padx=6)
     buttons=ttk.Frame(root);buttons.pack(fill='x',padx=15,pady=8)
@@ -37,13 +39,21 @@ def main():
         shortcuts = ('打个招呼','看看左右') if args.profile == 'VD29' else ()
         for word in shortcuts + ('继续','取消任务'):
             ttk.Button(routines,text=word,command=lambda v=word:send(v)).pack(side='left',padx=5)
-    ttk.Label(root,text='“过来”使用相机可见红标记。停止会完成收步；运行结束后自动关闭面板。').pack(anchor='w',padx=15,pady=5)
+        if args.green_light:
+            ttk.Label(routines, text='场景信号').pack(side='left', padx=10)
+            for label, on in [('亮绿灯', True), ('熄灯', False)]:
+                ttk.Button(routines, text=label, command=lambda v=on: jobs.put(
+                    ('/signal', {'on': v}))).pack(side='left', padx=5)
+    hint = ('点击“过来”后亮绿灯。熄灯会收步。人工暂停后还需点击“继续”。' if args.green_light
+            else '“过来”使用相机可见红标记。停止会完成收步，运行结束后自动关闭面板。')
+    ttk.Label(root,text=hint).pack(anchor='w',padx=15,pady=5)
     ttk.Label(root,text='“新对话”清空本次聊天上下文并取消旧任务；已有运行记录保留。').pack(anchor='w',padx=15)
     def worker():
         while not closed.is_set():
             try:
                 while not jobs.empty():
-                    request=urllib.request.Request(endpoint+'/command',data=json.dumps({'text':jobs.get_nowait()}).encode(),headers={'Content-Type':'application/json'})
+                    path, payload = jobs.get_nowait()
+                    request=urllib.request.Request(endpoint+path,data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
                     with opener.open(request,timeout=2) as response:response.read()
                 with opener.open(endpoint+'/state',timeout=2) as response:state=json.load(response)
                 with opener.open(endpoint+'/frame.jpg',timeout=2) as response:raw=response.read()

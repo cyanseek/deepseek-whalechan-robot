@@ -45,7 +45,11 @@ def main():
     parser.add_argument('--panel', action='store_true')
     parser.add_argument('--realtime', action='store_true')
     parser.add_argument('--behaviors', action='store_true', help='Enable feedback-driven routines and pause/resume')
+    parser.add_argument('--green-light', action='store_true',
+                        help='Require a visible green signal to approach the red target (VD29 offline)')
     args = parser.parse_args()
+    if args.green_light and (not args.behaviors or args.backend != 'commands' or args.profile != 'VD29'):
+        parser.error('--green-light requires --profile VD29 --behaviors --backend commands')
     if args.profile in ('VD28', 'VD29'):
         args.first_foot = args.first_foot or 'right'
     elif args.first_foot:
@@ -58,7 +62,19 @@ def main():
         parser.error('Target must be finite, x in [.35,2], |y| <= 1')
     tree=ET.fromstring(xml)
     tree.find(".//body[@name='target_red']").set('pos',f'{args.target_x} {args.target_y} .24')
+    if args.green_light:
+        if not .48 <= args.target_x <= 1 or not -.01 <= args.target_y <= .06:
+            parser.error('--green-light needs a straight approach, x in [.48,1] and y in [-.01,.06]')
+        # A passive prop beside the goal. Start dark, even in the archived scene.
+        light = tree.find(".//body[@name='target_green']")
+        light.set('pos', f'{args.target_x + .05} -.115 .24')
+        light_geom = light.find('geom')
+        light_color = np.fromstring(light_geom.get('rgba'), sep=' ')
+        light_geom.set('rgba', '.24 .24 .24 1')
     xml=ET.tostring(tree,encoding='unicode');m=mujoco.MjModel.from_xml_string(xml,assets)
+    if args.green_light:
+        light_id = m.geom('target_green').id
+        dark_color = m.geom_rgba[light_id].copy()
     d = mujoco.MjData(m); mujoco.mj_forward(m,d)
     if args.profile=='VD29':
         from opendafeiyu.bluefatfish_v29 import FeedbackController
@@ -73,13 +89,18 @@ def main():
     face = CheerfulExpressions(m,args.delivery,assets['expression-cutout-map.npz'])
     if args.behaviors:
         from opendafeiyu.behaviors import BehaviorController, LABELS
-        interaction = BehaviorController(low, translator)
+        if args.green_light:
+            from opendafeiyu.green_light import GreenLightController
+            interaction = GreenLightController(low)
+        else:
+            interaction = BehaviorController(low, translator)
     else:
         interaction = InteractionController(low, translator)
     sources = sorted((ROOT/'src/opendafeiyu').glob('bluefatfish*.py')) + [ROOT/'src/opendafeiyu/tasks.py', ROOT/'src/opendafeiyu/dialogue.py', ROOT/'src/opendafeiyu/motion_metrics.py', Path(__file__), ROOT/'tools/dialogue_panel.py']
     sources += list((ROOT/'assets/characters').glob('bluefatfish-v*/clothing.json'))
     sources += [ROOT/'src/opendafeiyu/footsteps.py']
     if args.behaviors: sources += [ROOT/'src/opendafeiyu/behaviors.py']
+    if args.green_light: sources += [ROOT/'src/opendafeiyu/green_light.py']
     hashes = {p.relative_to(ROOT).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}
     with zipfile.ZipFile(args.out/'source-snapshot.zip','w',zipfile.ZIP_DEFLATED) as z:
         for p in sources:z.write(p,p.relative_to(ROOT))
@@ -107,7 +128,9 @@ def main():
             if self.path=='/frame.jpg':return self.respond(200,frame,'image/jpeg')
             self.respond(404,{'error':'not_found'})
         def do_POST(self):
-            if self.path not in ('/command', '/sequence') or (self.path=='/sequence' and not args.behaviors):return self.respond(404,{'error':'not_found'})
+            if not (self.path == '/command' or (self.path == '/sequence' and args.behaviors)
+                    or (self.path == '/signal' and args.green_light)):
+                return self.respond(404,{'error':'not_found'})
             origin=self.headers.get('Origin')
             if origin and origin!=f'http://127.0.0.1:{args.port}':return self.respond(403,{'error':'origin'})
             try:
@@ -115,7 +138,12 @@ def main():
                 if not 0<length<=4096:raise ValueError()
                 if self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError()
                 request=json.loads(self.rfile.read(length))
-                if self.path=='/sequence':
+                if self.path == '/signal':
+                    if (not isinstance(request, dict) or set(request) != {'on'}
+                            or type(request['on']) is not bool):
+                        raise ValueError()
+                    payload, kind = request['on'], 'signal'
+                elif self.path=='/sequence':
                     if not isinstance(request,dict) or set(request)!={'actions'}:raise ValueError()
                     payload=interaction._validate(request['actions']);kind='sequence'
                 else:
@@ -134,7 +162,11 @@ def main():
     if args.panel:
         startup=subprocess.STARTUPINFO() if sys.platform=='win32' else None
         if startup:startup.dwFlags|=subprocess.STARTF_USESHOWWINDOW
-        panel=subprocess.Popen([sys.executable,str(ROOT/'tools/dialogue_panel.py'),'--port',str(args.port),'--profile',args.profile]+(['--behaviors'] if args.behaviors else []),startupinfo=startup)
+        panel_args = [sys.executable, str(ROOT/'tools/dialogue_panel.py'), '--port', str(args.port),
+                      '--profile', args.profile]
+        if args.behaviors: panel_args.append('--behaviors')
+        if args.green_light: panel_args.append('--green-light')
+        panel=subprocess.Popen(panel_args,startupinfo=startup)
     sensor=mujoco.Renderer(m,240,320);renderer=mujoco.Renderer(m,720,1280)
     option=mujoco.MjvOption();option.geomgroup[3]=0
     camera=mujoco.MjvCamera();camera.azimuth=210;camera.elevation=-10;camera.distance=.80
@@ -155,6 +187,7 @@ def main():
     detections={};rgb=np.zeros((240,320,3),np.uint8);samples=[];qpos=[];ctrl=[];expressions=[]
     peak_tilt=0.;peak_force=np.zeros(m.nu);state_checks=0;failure=None;received=0;frames=0
     last_input=''
+    captured_at = None
     physics_wall=control_wall=render_wall=0.
     names={'idle':'等待指令','thinking':'正在理解','waiting_for_support':'先站稳，再执行','approach':'看着标记走近',
            'wave':'挥手打招呼','tail':'摆动鲸尾','jump':'准备、起跳与落地','nod':'轻轻点头','shake':'轻轻摇头',
@@ -166,10 +199,17 @@ def main():
             if now>=next_sensor:
                 sensor.update_scene(d,camera='robot_camera',scene_option=option)
                 rgb=sensor.render();detections=detect_targets(rgb);next_sensor+=.1
+                captured_at = now
             while not messages.empty():
                 kind,payload,received_wall=messages.get_nowait()
                 # A declined shortcut leaves the controller's current task
                 # intact. Keep the actual client input separate for display.
+                if kind == 'signal':
+                    # Changing the scene cannot release the gait controller.
+                    # Its next observation comes through the robot camera.
+                    m.geom_rgba[light_id] = light_color if payload else dark_color
+                    interaction.event(now, 'scene_signal', on=payload)
+                    continue
                 if kind=='sequence':
                     interaction.submit_sequence(payload,now,source='loopback_sequence_endpoint')
                     last_input=' → '.join(LABELS[token] for token in payload)
@@ -180,7 +220,11 @@ def main():
                 interaction.event(now,'input_delivery',queue_latency_wall_s=time.perf_counter()-received_wall)
             if step%control_stride==0:
                 before=[v.copy() for v in (d.qpos,d.qvel,d.mocap_pos,d.mocap_quat,d.xfrc_applied,d.qfrc_applied)]
-                tick=time.perf_counter();command=interaction.tick(detections,now)
+                tick=time.perf_counter()
+                if args.green_light:
+                    command = interaction.tick(detections, now, captured_at=captured_at)
+                else:
+                    command = interaction.tick(detections, now)
                 for previous,current in zip(before,(d.qpos,d.qvel,d.mocap_pos,d.mocap_quat,d.xfrc_applied,d.qfrc_applied)):
                     if not np.array_equal(previous,current):raise RuntimeError('Controller modified live state or external forces')
                 state_checks+=1
@@ -240,7 +284,13 @@ def main():
                     draw.text((20,69+25*index),('回应：' if index==0 else '　　　')+line,font=font,fill='white')
                 draw.text((20,status_y),f'{names.get(interaction.status,interaction.status)} · {low.phase} | 模拟 {now:.2f}s / 实际 {time.perf_counter()-wall0:.2f}s',font=small,fill=(160,215,230))
                 frame.paste(Image.fromarray(rgb),(944,460));draw.rectangle((944,430,1264,460),fill=(20,29,43))
-                draw.text((950,434),'机器人相机：过来 = 红色标记',font=small,fill='white')
+                caption = '机器人相机：过来 = 红色标记'
+                if args.green_light:
+                    light_state = interaction.behavior_state()['green_light']
+                    light_text = {'idle': '待命', 'waiting': '等候', 'walking': '通行', 'paused': '人工暂停'}
+                    visible = '见绿灯' if 'green' in detections else '未见绿灯'
+                    caption = f"相机 · {visible} · 采信 {light_state['frames']}/{light_state['required']} 帧 · {light_text[light_state['state']]}"
+                draw.text((950,434),caption,font=small,fill='white')
                 if foot_renderer:
                     foot_camera.lookat[:]=[d.qpos[0],d.qpos[1],.045]
                     foot_renderer.update_scene(d,camera=foot_camera,scene_option=foot_option)
@@ -285,6 +335,11 @@ def main():
             'model':translator.model if translator else None,'events':interaction.events,'motion_events':low.events}
         if args.first_foot:
             report['first_foot'] = args.first_foot
+        if args.green_light:
+            report['green_light'] = {'initially_on': False, 'source': 'robot_camera RGB',
+                                     'required_frames': interaction.required_frames,
+                                     'max_age_sim_s': interaction.max_age,
+                                     'min_area_px': interaction.min_area}
         (args.out/'run.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
         (args.out/'samples.json').write_text(json.dumps(samples,ensure_ascii=False),encoding='utf-8')
         if failure and hasattr(low,'solver_debug'):np.savez_compressed(args.out/'qp-at-failure.npz',**low.solver_debug)

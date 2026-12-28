@@ -8,6 +8,8 @@
 
 当前源码提供 [DeepSeek 文本交互](docs/INTERACTION.md)、[接触步态与停稳](docs/CONTACT_WALK.md)，以及[点头、组合动作、暂停与继续](docs/BEHAVIORS.md)。默认入口与下方39秒演示仍为 VD24；新增入口通过源码运行。
 
+想看看她什么时候会等你？用源码运行 [30 秒绿灯演示](docs/BEHAVIORS.md#green-light)。绿灯熄灭，她会收步。你叫停后，即使绿灯再亮，她也会等你说“继续”。演示使用仿真相机和离线文字指令。
+
 **简体中文** · [English](README.en.md) · [日本語](README.ja.md)
 
 **训练入口已开放：** [自身身体的 mjlab / PPO 训练与数据流程](training/README.md)，包含在线采样、检查点、ONNX 导出和独立 CPU 行走/停止评估。学习步态仍在优化；下方演示使用现有控制器。

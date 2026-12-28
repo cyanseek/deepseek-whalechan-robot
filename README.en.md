@@ -8,6 +8,8 @@ Actively developed · Current stage: MuJoCo simulation.
 
 The current source includes [DeepSeek text interaction](docs/INTERACTION.md), [contact walking and supported stops](docs/CONTACT_WALK.md), and [head gestures, behavior sequences, pause and resume](docs/BEHAVIORS.md). The default entry point and 39-second demo below remain VD24; the additional entry points run from source.
 
+Try the [30-second green-light demo](docs/BEHAVIORS.md#green-light) from source. Whale-chan finishes her step when the light goes dark. Pause her by text and she waits for “resume” even if the light returns. The demo uses the simulated camera and offline text commands.
+
 [简体中文](README.md) · **English** · [日本語](README.ja.md)
 
 **Training workflow available:** [own-body mjlab / PPO training and data tools](training/README.md), with online sampling, checkpoints, ONNX export and independent CPU walk/stop evaluation. Learned locomotion remains experimental; the demos below use the existing controller.
