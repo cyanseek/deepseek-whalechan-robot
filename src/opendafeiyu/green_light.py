@@ -100,10 +100,14 @@ class GreenLightController(BehaviorController):
     def _observe(self, detections, now, captured_at):
         if captured_at is None or not isfinite(captured_at) or not 0 <= now - captured_at <= self.max_age:
             return 'stale_frame'
-        if self.frame_time is not None and captured_at < self.frame_time:
+        previous = self.frame_time
+        if previous is not None and captured_at < previous:
             return 'out_of_order'
         if captured_at <= self.armed_at:
             return 'before_request'
+        # A missing marker is still a new exposure. A delayed clear image
+        # must not count towards recovery from a newer occlusion.
+        self.frame_time = captured_at
         for key in ('green', 'red'):
             det = detections.get(key)
             if (det is None or det.target != key or not isfinite(det.pixels)
@@ -114,9 +118,8 @@ class GreenLightController(BehaviorController):
         # distractor on the opposite side is not a valid permission signal.
         if detections['red'].bearing - detections['green'].bearing < .05:
             return 'marker_order'
-        if captured_at != self.frame_time:
-            gap = self.frame_time is not None and captured_at - self.frame_time > self.max_age
-            self.frame_time = captured_at
+        if captured_at != previous:
+            gap = previous is not None and captured_at - previous > self.max_age
             self.streak = 1 if gap else min(self.streak + 1, self.required_frames)
             if gap and self.gate == 'walking':
                 return 'frame_gap'

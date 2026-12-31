@@ -129,7 +129,7 @@ def main():
             self.respond(404,{'error':'not_found'})
         def do_POST(self):
             if not (self.path == '/command' or (self.path == '/sequence' and args.behaviors)
-                    or (self.path == '/signal' and args.green_light)):
+                    or (self.path in ('/signal', '/camera') and args.green_light)):
                 return self.respond(404,{'error':'not_found'})
             origin=self.headers.get('Origin')
             if origin and origin!=f'http://127.0.0.1:{args.port}':return self.respond(403,{'error':'origin'})
@@ -138,11 +138,11 @@ def main():
                 if not 0<length<=4096:raise ValueError()
                 if self.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError()
                 request=json.loads(self.rfile.read(length))
-                if self.path == '/signal':
+                if self.path in ('/signal', '/camera'):
                     if (not isinstance(request, dict) or set(request) != {'on'}
                             or type(request['on']) is not bool):
                         raise ValueError()
-                    payload, kind = request['on'], 'signal'
+                    payload, kind = request['on'], self.path[1:]
                 elif self.path=='/sequence':
                     if not isinstance(request,dict) or set(request)!={'actions'}:raise ValueError()
                     payload=interaction._validate(request['actions']);kind='sequence'
@@ -188,6 +188,7 @@ def main():
     peak_tilt=0.;peak_force=np.zeros(m.nu);state_checks=0;failure=None;received=0;frames=0
     last_input=''
     captured_at = None
+    camera_on = True
     physics_wall=control_wall=render_wall=0.
     names={'idle':'等待指令','thinking':'正在理解','waiting_for_support':'先站稳，再执行','approach':'看着标记走近',
            'wave':'挥手打招呼','tail':'摆动鲸尾','jump':'准备、起跳与落地','nod':'轻轻点头','shake':'轻轻摇头',
@@ -197,11 +198,19 @@ def main():
         for step in range(round(args.seconds/m.opt.timestep)):
             now=float(d.time)
             if now>=next_sensor:
-                sensor.update_scene(d,camera='robot_camera',scene_option=option)
-                rgb=sensor.render();detections=detect_targets(rgb);next_sensor+=.1
-                captured_at = now
+                # Skip missed exposures. Keep the last image and its original
+                # timestamp so the controller sees the camera age naturally.
+                next_sensor += .1
+                if camera_on:
+                    sensor.update_scene(d,camera='robot_camera',scene_option=option)
+                    rgb=sensor.render();detections=detect_targets(rgb)
+                    captured_at = now
             while not messages.empty():
                 kind,payload,received_wall=messages.get_nowait()
+                if kind == 'camera':
+                    camera_on = payload
+                    interaction.event(now, 'camera_stream', on=camera_on, captured_at=captured_at)
+                    continue
                 # A declined shortcut leaves the controller's current task
                 # intact. Keep the actual client input separate for display.
                 if kind == 'signal':
@@ -256,6 +265,10 @@ def main():
                     'confirmed_steps_by_foot':detail['confirmed_steps_by_foot'],
                     'wave_active':low.wave_start is not None,'tail_active':low.tail_started is not None}
                 if args.behaviors:snapshot['behavior']=interaction.behavior_state()
+                if args.green_light:
+                    age = now - captured_at
+                    snapshot['camera'] = dict(on=camera_on, captured_at=captured_at,
+                                              age_sim_s=age, stale=age > interaction.max_age)
                 samples.append(snapshot);qpos.append(d.qpos.copy());ctrl.append(d.ctrl.copy());expressions.append(face.weights.copy())
                 if hasattr(low,'head_ids'):
                     snapshot.update(head_action=low.head_action,head_returning=low.head_returning,
@@ -289,6 +302,10 @@ def main():
                     light_state = interaction.behavior_state()['green_light']
                     light_text = {'idle': '待命', 'waiting': '等候', 'walking': '通行', 'paused': '人工暂停'}
                     visible = '见绿灯' if 'green' in detections else '未见绿灯'
+                    if now - captured_at > interaction.max_age:
+                        visible = '画面过期'
+                    elif not camera_on:
+                        visible = '画面冻结'
                     caption = f"相机 · {visible} · 采信 {light_state['frames']}/{light_state['required']} 帧 · {light_text[light_state['state']]}"
                 draw.text((950,434),caption,font=small,fill='white')
                 if foot_renderer:

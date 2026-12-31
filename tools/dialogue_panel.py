@@ -44,7 +44,10 @@ def main():
             for label, on in [('亮绿灯', True), ('熄灯', False)]:
                 ttk.Button(routines, text=label, command=lambda v=on: jobs.put(
                     ('/signal', {'on': v}))).pack(side='left', padx=5)
-    hint = ('点击“过来”后亮绿灯。熄灯会收步。人工暂停后还需点击“继续”。' if args.green_light
+            for label, on in [('冻结相机', False), ('恢复相机', True)]:
+                ttk.Button(routines, text=label, command=lambda v=on: jobs.put(
+                    ('/camera', {'on': v}))).pack(side='left', padx=5)
+    hint = ('点击“过来”后亮绿灯。熄灯或画面过期会收步。恢复相机不会解除人工暂停，仍需点击“继续”。' if args.green_light
             else '“过来”使用相机可见红标记。停止会完成收步，运行结束后自动关闭面板。')
     ttk.Label(root,text=hint).pack(anchor='w',padx=15,pady=5)
     ttk.Label(root,text='“新对话”清空本次聊天上下文并取消旧任务；已有运行记录保留。').pack(anchor='w',padx=15)
@@ -83,6 +86,10 @@ def main():
                 elif behavior.get('status')=='timed_out':
                     extra = ' | 任务已超时'
                 if behavior.get('remaining'):extra+=' | 剩余 '+str(len(behavior['remaining']))+' 个动作'
+                if 'camera' in state:
+                    camera = state['camera']
+                    if not camera['on'] or camera['stale']:
+                        extra += ' | ' + ('画面过期' if camera['stale'] else '画面冻结')
                 status.set(f"{backend} | {names.get(state.get('status'),state.get('status',''))} | 仿真 {state.get('sim_s',0):.1f}s"+extra)
                 reply.set('鲸鱼娘：'+state.get('reply',''))
                 if raw:

@@ -128,6 +128,46 @@ def test_frame_gap_is_not_three_fresh_frames(control):
     assert c.streak == 0
 
 
+@pytest.mark.parametrize('blocked', ['red', 'green'])
+@pytest.mark.parametrize('late', [.30, .31])
+def test_replayed_clear_image_cannot_precede_or_replace_an_occlusion(control, blocked, late):
+    c = control
+    c.submit('过来', 0.)
+    tick(c, .11)
+    tick(c, .21)
+    obscured = markers()
+    del obscured[blocked]
+    assert not tick(c, .31, obscured).any()
+    # Even a recent image can predate the most recent missing marker.
+    assert not c.tick(markers(), .32, captured_at=late).any()
+    assert not tick(c, .41).any()
+    assert not tick(c, .51).any()
+    assert c.streak == 2
+    assert tick(c, .61)[0] > 0
+    assert [e['captured_at'] for e in events(c, 'green_light_go')] == [.61]
+
+
+def test_frozen_camera_expires_and_cannot_override_a_human_pause(control):
+    c = control
+    start(c)
+    c.low.phase = 'swing'
+    assert c.tick(markers(), .35, captured_at=.21)[0] > 0
+    assert not c.tick(markers(), .37, captured_at=.21).any()
+    assert c.reason == 'stale_frame' and c.gate == 'waiting'
+    c.submit('暂停', .38)
+    c.low.phase = 'ready'
+    for t in (.41, .51, .61, .71):
+        assert not tick(c, t).any()
+    assert c.status == 'stopped' and c.gate == 'paused'
+    c.submit('继续', .72)
+    assert not c.tick(markers(), .73, captured_at=.71).any()
+    for t in (.81, .91):
+        assert not tick(c, t).any()
+    assert tick(c, 1.01)[0] > 0
+    assert [e['reason'] for e in events(c, 'green_light_hold')] == [
+        'armed', 'stale_frame', 'human_pause', 'rearmed']
+
+
 def test_human_stop_survives_green_and_resume_needs_new_frames(control):
     c = control
     start(c)

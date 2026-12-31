@@ -33,9 +33,17 @@ To try it yourself, launch the local panel. Select **过来** (`come`), then **�
 ./Start-WhaleChan-Behaviors.ps1 -Backend commands -GreenLight -Record
 ```
 
+**Try a camera dropout.** While she walks, select **冻结相机** (freeze camera). The scene keeps moving, but the camera inset holds its last image. Once that image is over 150 ms old, she finishes the current step and stops, even if the frozen image shows green. Turn the light off, select **恢复相机** (resume camera), then turn the light back on. She waits for three new clear frames and stable support. A delayed image from before an obstruction or a second reading of the same exposure cannot count toward those three frames. If you also pressed **停一下**, select **继续** to start a new check.
+
+**试试相机断流。** 走动时点“冻结相机”。场景继续运行，相机小窗会停在最后一帧。即使画面里亮着绿灯，图像超过 150 毫秒后她也会收步。先熄灯，再点“恢复相机”，最后重新亮灯。她要站稳并连续看清三张新画面才会再走。遮挡前拍到的迟到画面和同一帧的重复读数都不计入这三张。如果还点过“停一下”，需要点“继续”重新检查。
+
 **What the camera decides.** The controller requires the red destination and a green marker to its right in three distinct exposures after a request. It checks the image at 10 Hz. Repeated control ticks do not count as new frames. A missing marker, stale image (over 150 ms) or camera gap triggers a supported stop. Support and low speed must hold together for at least 150 ms. The current step may still land. After a manual pause, `resume` requires three new frames. The 60-second simulated approach budget spans lamp changes. An explicit resume gets a fresh budget. A new gesture replaces the walk.
 
 **Loopback API.** With `tools/run_dialogue.py --profile VD29 --backend commands --behaviors --green-light`, use a fresh `--out` path. POST JSON `{"on":true}` or `{"on":false}` to `/signal` to change the simulated marker. This endpoint changes only its color. Use `/command` with `{"text":"come"}` to request a walk. The green marker cannot be selected as a destination in this mode. The `/sequence` endpoint accepts gestures only. For the straight corridor use `--target-x .55 --target-y .02` as in the demo.
+
+In green-light mode only, POST `{"on":false}` or `{"on":true}` to `/camera` to freeze or resume capture. Check `camera.captured_at`, `camera.age_sim_s` and `camera.stale` in `/state` or `samples.json`. The last detections remain visible while frozen. A `camera_stream` event records the switch. A `green_light_hold` with reason `stale_frame` records the controller's response during a walk.
+
+仅在绿灯模式下，向 `/camera` 发送 POST 请求，正文为 `{"on":false}` 时冻结，`{"on":true}` 时恢复。`/state` 和 `samples.json` 中的 `camera.captured_at`、`camera.age_sim_s`、`camera.stale` 分别表示拍摄时刻、距拍摄的仿真秒数和是否过期。冻结期间保留上次检测结果。`camera_stream` 记录开关操作，行走中因画面过期收步会记录 `green_light_hold`，原因为 `stale_frame`。
 
 **How to verify.** Compare `scene_signal`, `green_light_hold`, `supported_stop`, `green_light_go` and `arrived` in `native/run.json`. Check `metrics.footstep_events` for measured landings, `native/samples.json` for the detected colors and `behavior.green_light` for accepted frames. The automated client waits for a foot to clear the floor by at least 2 mm before each interruption. It checks that one measured step was in progress and no new step began before permission returned. It also checks for settled stops, arrival, measured steps on both feet and a completed greeting. The simulation uses scripted offline text without speech or a model call.
 
