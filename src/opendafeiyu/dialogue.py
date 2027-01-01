@@ -399,13 +399,13 @@ class InteractionController:
             self.pending.append((generation, future))
             self.event(now, 'model_requested')
 
-    def tick(self, detections, now):
+    def tick(self, detections, now, *, captured_at=None):
         self.poll(now)
         command = np.zeros(7); low_status = 'idle'
         supported = self.low.phase == 'ready' and all(self.low.contacts())
         if self.action == 'approach' and self.stop_requested is None:
             self.low.set_precision_motion(True)
-            command = self.nav.command(detections, now)
+            command = self.nav.command(detections, now, captured_at=captured_at)
             low_status = self.nav.status
             self.status = self.nav.status
             limit = getattr(self.low, 'navigation_bearing_limit', None)
@@ -417,7 +417,11 @@ class InteractionController:
                 self.status='stopping';self.reply='这个步态先支持正前方走近；目标偏侧了，我先停稳。'
                 command[:]=0;low_status='idle'
             if self.nav.status in ('arrived', 'lost'):
-                self.event(now, 'target_reached' if self.nav.status=='arrived' else 'lost', target=self.nav.target)
+                evidence = {}
+                if self.nav.status == 'arrived' and captured_at is not None:
+                    evidence = dict(near_since=self.nav.near_since, captured_at=captured_at)
+                self.event(now, 'target_reached' if self.nav.status=='arrived' else 'lost',
+                           target=self.nav.target, **evidence)
                 self.action = None; low_status = 'idle'
                 self.stop_requested = now; self.stable_since = None
                 if self.nav.status=='arrived':self.status='settling_at_target'

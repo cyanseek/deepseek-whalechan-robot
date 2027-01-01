@@ -45,6 +45,10 @@ In green-light mode only, POST `{"on":false}` or `{"on":true}` to `/camera` to f
 
 仅在绿灯模式下，向 `/camera` 发送 POST 请求，正文为 `{"on":false}` 时冻结，`{"on":true}` 时恢复。`/state` 和 `samples.json` 中的 `camera.captured_at`、`camera.age_sim_s`、`camera.stale` 分别表示拍摄时刻、距拍摄的仿真秒数和是否过期。冻结期间保留上次检测结果。`camera_stream` 记录开关操作，行走中因画面过期收步会记录 `green_light_hold`，原因为 `stale_frame`。
 
+**Freeze the camera just before arrival.** The red marker must stay close across camera exposures spanning at least 300 ms. Holding the last image cannot finish this check. If it goes stale, she stops and waits for three fresh views before checking proximity again. In `native/run.json`, subtract `near_since` from `captured_at` on `target_reached` to get the observed interval in seconds. The separate `arrived` event follows a confirmed stop.
+
+**快到目标时冻结相机。** 连续拍到红标记在近处，首尾两张的拍摄时间要相隔至少 300 毫秒。反复读取最后一张图无法补足这段时间。画面过期后，她会收步，等三张新图通过检查，再重新判断距离。在 `native/run.json` 的 `target_reached` 事件里，用 `captured_at` 减去 `near_since` 就能算出观察时长（秒）。确认停稳后才会记录 `arrived`。
+
 **How to verify.** Compare `scene_signal`, `green_light_hold`, `supported_stop`, `green_light_go` and `arrived` in `native/run.json`. Check `metrics.footstep_events` for measured landings, `native/samples.json` for the detected colors and `behavior.green_light` for accepted frames. The automated client waits for a foot to clear the floor by at least 2 mm before each interruption. It checks that one measured step was in progress and no new step began before permission returned. It also checks for settled stops, arrival, measured steps on both feet and a completed greeting. The simulation uses scripted offline text without speech or a model call.
 
 信号灯只会改变场景的颜色。连续三张新画面中都要出现红标记和右侧绿灯，控制器才允许出发。图像间隔超过 150 毫秒、图像过旧或任一标记消失都会触发收步。要确认双脚支撑和低速持续至少 150 毫秒，停稳时间还包括当前一步的落地。颜色判断针对本场景，其他同色物体也可能造成误判。这是仿真交互功能，不能用作实机安全急停。

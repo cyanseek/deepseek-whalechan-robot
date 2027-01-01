@@ -94,7 +94,7 @@ class TaskController:
         self.near_since = None
         self.events.append({'time': now, 'event': reason, 'generation': self.generation})
 
-    def command(self, detections, now):
+    def command(self, detections, now, *, captured_at=None):
         command = np.zeros(7)
         self.memory.update({name: (det, now) for name, det in detections.items()})
         if self.target is None or self.status in ('arrived', 'lost', 'stopped', 'thinking'):
@@ -120,9 +120,15 @@ class TaskController:
         # from repeatedly restarting the arrival confirmation after first entry.
         threshold = self.arrival_distance + (.03 if self.near_since is not None else 0.)
         if det.distance <= threshold and abs(det.bearing) < self.arrival_bearing:
+            # Holding a camera frame between control ticks adds no visual evidence.
+            observed_at = now if captured_at is None else captured_at
             if self.near_since is None:
-                self.near_since = now
-            if now - self.near_since >= .3:
+                self.near_since = observed_at
+            dwell = observed_at - self.near_since
+            if captured_at is not None:
+                # A 300 ms exposure span can fall just short after simulator clock drift.
+                dwell = round(dwell, 9)
+            if dwell >= .3:
                 self.status = 'arrived'
                 self.events.append({'time': now, 'event': 'arrived', 'target': self.target,
                                     'observed_distance': det.distance})

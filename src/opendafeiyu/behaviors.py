@@ -125,14 +125,14 @@ class BehaviorController(InteractionController):
         self.behavior_status = 'single'
         return super().submit(text, now, source)
 
-    def tick(self, detections, now):
+    def tick(self, detections, now, *, captured_at=None):
         if self.deadline is not None and now >= self.deadline:
             self.submit('取消任务', now, source='behavior_timeout')
             self.behavior_status = 'timed_out'
             self.stop_reason = 'behavior_timeout'
             self.reply = '这个动作暂时没有完成，我先停稳。'
             self.event(now, 'behavior_timeout')
-        command = super().tick(detections, now)
+        command = super().tick(detections, now, captured_at=captured_at)
         # User pauses and cancellations already release the active token.
         # A controller stop with a live token means it declined the motion
         # (e.g. a side target on a straight-only profile).

@@ -215,6 +215,42 @@ def test_rejected_input_preserves_intent_valid_replacement_clears_it(control):
     assert c.gate == 'idle' and c.action == 'nod'
 
 
+def test_freeze_during_proximity_check_cannot_finish_the_walk(control):
+    c = control
+    start(c)
+    near = markers(distance=.27)
+    for t in (.3, .4, .5):
+        assert not tick(c, t, near).any()
+    # Still within the image age limit, but the camera saw only 200 ms.
+    assert not c.tick(near, .61, captured_at=.5).any()
+    assert c.status == 'approach'
+    for t in (.66, .76, .86, .96):
+        assert not c.tick(near, t, captured_at=.5).any()
+    assert c.status == 'stopped' and c.gate == 'waiting'
+    assert not events(c, 'target_reached') and not events(c, 'arrived')
+    for t in (1., 1.1, 1.2, 1.3, 1.4):
+        assert not tick(c, t, near).any()
+    assert not events(c, 'target_reached')
+    tick(c, 1.5, near)
+    assert c.status == 'settling_at_target'
+    tick(c, 1.66, near)
+    assert len(events(c, 'arrived')) == 1
+
+
+def test_arrival_uses_exposure_span_even_when_delivery_latency_changes(control):
+    c = control
+    start(c)
+    tick(c, .3)
+    near = markers(distance=.27)
+    for now, stamp in [(.44, .4), (.54, .5), (.64, .6), (.75, .699)]:
+        assert not c.tick(near, now, captured_at=stamp).any()
+    assert not events(c, 'target_reached')
+    assert not c.tick(near, .77, captured_at=.7).any()
+    reached, = events(c, 'target_reached')
+    assert reached['sim_s'] == .77
+    assert reached['near_since'] == .4 and reached['captured_at'] == .7
+
+
 def test_arrival_settling_is_terminal_even_if_signal_disappears(control):
     c = control
     start(c)

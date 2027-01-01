@@ -148,7 +148,7 @@ class GreenLightController(BehaviorController):
                     self.deadline = deadline
                     self.gate, self.behavior_status, self.reason = 'walking', 'running', 'qualified'
                     self.event(now, 'green_light_go', captured_at=self.frame_time, frames=self.streak)
-        command = super().tick(detections, now)
+        command = super().tick(detections, now, captured_at=captured_at)
         if self.gate != 'idle' and self.behavior_status in ('timed_out', 'failed'):
             if self.action == 'approach':
                 self._halt(now)
