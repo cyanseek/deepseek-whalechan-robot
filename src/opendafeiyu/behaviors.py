@@ -89,7 +89,8 @@ class BehaviorController(InteractionController):
                 self.event(now, 'sequence_resumed', actions=saved)
                 return generation
             self.event(now, 'resume_unavailable')
-            self.reply = '当前没有暂停的任务。'
+            if self.behavior_status != 'timed_out':
+                self.reply = '当前没有暂停的任务。'
             return self.generation
         if word in ROUTINES:
             try:
@@ -130,7 +131,8 @@ class BehaviorController(InteractionController):
             self.submit('取消任务', now, source='behavior_timeout')
             self.behavior_status = 'timed_out'
             self.stop_reason = 'behavior_timeout'
-            self.reply = '这个动作暂时没有完成，我先停稳。'
+            # An automatic wait may have already confirmed the stop.
+            self.reply = self._stopped_reply() if self.status == 'stopped' else '动作超时了，我先停稳。'
             self.event(now, 'behavior_timeout')
         command = super().tick(detections, now, captured_at=captured_at)
         # User pauses and cancellations already release the active token.

@@ -331,6 +331,71 @@ def test_allowed_shortcut_replaces_the_gate(control, intent):
     assert len(events(c, 'green_light_ended')) == 1
 
 
+def test_retrying_resume_does_not_hide_or_restart_a_live_approach(control):
+    c = control
+    start(c)
+    assert not c.tick(markers(), .37, captured_at=.21).any()
+    tick(c, .53, {})
+    assert c.status == 'stopped' and c.gate == 'waiting'
+    tick(c, .63)
+    tick(c, .73)
+    waiting = c.reply
+    assert '绿灯' in waiting
+    c.submit('继续', .74)
+    assert c.reply == waiting and c.deadline == 60
+    assert tick(c, .83)[0] > 0
+    walking = c.reply
+    c.submit('resume', .84)
+    assert c.reply == walking and c.deadline == 60
+    assert len(events(c, 'green_light_go')) == 2
+
+
+def test_expired_wait_explains_why_fresh_frames_and_resume_cannot_restart_it(control):
+    c = control
+    c.submit('过来', 0.)
+    tick(c, .1, {})
+    tick(c, .3, {})
+    assert c.status == 'stopped'
+    tick(c, 60., {})
+    assert c.status == 'stopped' and c.behavior_status == 'timed_out'
+    assert '停稳了' in c.reply and '超时' in c.reply and '过来' in c.reply
+    assert events(c, 'green_light_ended')[-1]['reason'] == 'timed_out'
+    c.submit('继续', 60.1)
+    assert '超时' in c.reply
+    for t in (60.2, 60.3, 60.4):
+        assert not tick(c, t).any()
+    assert not events(c, 'green_light_go')
+    assert len(events(c, 'supported_stop')) == 1
+
+
+def test_new_request_after_timeout_does_not_inherit_the_old_stop_reason(control):
+    c = control
+    c.submit('过来', 0.)
+    tick(c, .1, {})
+    tick(c, .3, {})
+    tick(c, 60., {})
+    c.submit('过来', 61.)
+    assert c.deadline == 121
+    c.submit('取消任务', 61.1)
+    assert c.status == 'stopped' and c.behavior_status == 'cancelled'
+    assert '超时' not in c.reply and c.stop_reason is None
+
+
+def test_timeout_during_swing_waits_for_support_before_reporting_a_stop(control):
+    c = control
+    start(c)
+    c.low.phase = 'swing'
+    tick(c, 60.)
+    assert c.status == 'stopping' and '超时' in c.reply and '停稳了' not in c.reply
+    c.submit('继续', 60.1)
+    c.low.phase = 'ready'
+    tick(c, 60.2)
+    assert c.status == 'stopping' and '停稳了' not in c.reply
+    tick(c, 60.36)
+    assert c.status == 'stopped' and '停稳了' in c.reply and '超时' in c.reply
+    assert len(events(c, 'green_light_go')) == 1
+
+
 def test_timeout_after_repeated_signal_losses_does_not_restart(control):
     c = control
     start(c)

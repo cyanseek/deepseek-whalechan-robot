@@ -300,6 +300,11 @@ def main():
                 caption = '机器人相机：过来 = 红色标记'
                 if args.green_light:
                     light_state = interaction.behavior_state()['green_light']
+                    if light_state['state'] in ('waiting', 'walking'):
+                        # Match the millisecond simulation clock before rounding up.
+                        seconds_left = int(np.ceil(round(interaction.deadline - now, 3)))
+                        draw.text((1258,8), f'走近任务还剩 {seconds_left} 秒', anchor='ra',
+                                  font=font, fill=(150,220,255))
                     light_text = {'idle': '待命', 'waiting': '等候', 'walking': '通行', 'paused': '人工暂停'}
                     visible = '见绿灯' if 'green' in detections else '未见绿灯'
                     if now - captured_at > interaction.max_age:

@@ -46,12 +46,15 @@ class GreenLightController(BehaviorController):
             return '已经停稳。即使绿灯亮起，也会等你说“继续”。'
         if self.gate == 'waiting':
             return '停稳了。连续三帧看见绿灯和红标记后，我再走。'
+        if self.reason == 'timed_out':
+            return '停稳了。这次走近已超时，想再试请说“过来”。'
         return super()._stopped_reply()
 
     def _hold(self, now, state, reason):
         # Never save an ordinary, unguarded approach for BehaviorController.
         self.plan, self.saved, self._pending_resume = [], [], []
         self.active_token = None
+        self.stop_reason = None
         self.gate, self.reason = state, reason
         self.streak, self.armed_at = 0, now
         self.behavior_status = 'paused' if state == 'paused' else 'waiting_for_green'
@@ -80,9 +83,14 @@ class GreenLightController(BehaviorController):
             self._hold(now, 'paused' if pause else 'waiting',
                        'human_pause' if pause else 'rearmed' if resume else 'armed')
             return self.generation
+        if resume and self.gate in ('waiting', 'walking'):
+            # Retrying resume must not hide a walk that can still start on green.
+            self.event(now, 'resume_unavailable', state=self.gate)
+            return self.generation
         if resume or word in ROUTINES:
             return super().submit(text, now, source)
-        self._release(now, 'replacement')
+        expired = self.gate != 'idle' and source == 'behavior_timeout'
+        self._release(now, 'timed_out' if expired else 'replacement')
         if task['action'] == 'approach':
             # "green" used to mean a second destination. Do not silently turn
             # it into permission or leave a saved walk behind in this mode.

@@ -37,7 +37,11 @@ To try it yourself, launch the local panel. Select **过来** (`come`), then **�
 
 **试试相机断流。** 走动时点“冻结相机”。场景继续运行，相机小窗会停在最后一帧。即使画面里亮着绿灯，图像超过 150 毫秒后她也会收步。先熄灯，再点“恢复相机”，最后重新亮灯。她要站稳并连续看清三张新画面才会再走。遮挡前拍到的迟到画面和同一帧的重复读数都不计入这三张。如果还点过“停一下”，需要点“继续”重新检查。
 
-**What the camera decides.** The controller requires the red destination and a green marker to its right in three distinct exposures after a request. It checks the image at 10 Hz. Repeated control ticks do not count as new frames. A missing marker, stale image (over 150 ms) or camera gap triggers a supported stop. Support and low speed must hold together for at least 150 ms. The current step may still land. After a manual pause, `resume` requires three new frames. The 60-second simulated approach budget spans lamp changes. An explicit resume gets a fresh budget. A new gesture replaces the walk.
+**Watch the countdown.** The timer at the top right runs for 60 simulated seconds, including time spent waiting for the lamp or camera. During an automatic wait, **继续** keeps the timer and frame count. A manual **停一下** hides the timer until **继续** starts a fresh 60 seconds. If `green_light_ended` records `timed_out`, neither a clear view nor **继续** restarts the walk. Wait for `stopped` and select **过来** for a new check.
+
+**看右上角的倒计时。** 走近任务共 60 秒仿真时间，等绿灯或相机恢复也计时。这时点“继续”，剩余时间和已采信的帧数都保留。手动点“停一下”会隐藏倒计时，再点“继续”才重新计时 60 秒。若 `green_light_ended` 的原因为 `timed_out`，恢复画面、亮灯或点“继续”都不会重启旧任务。等状态变成 `stopped`，再点“过来”重新检查。
+
+**What the camera decides.** The controller requires the red destination and a green marker to its right in three distinct exposures after a request. It checks the image at 10 Hz. Repeated control ticks do not count as new frames. A missing marker, stale image (over 150 ms) or camera gap triggers a supported stop. Support and low speed must hold together for at least 150 ms. The current step may still land. After a manual pause, `resume` requires three new frames. A new gesture replaces the walk.
 
 **Loopback API.** With `tools/run_dialogue.py --profile VD29 --backend commands --behaviors --green-light`, use a fresh `--out` path. POST JSON `{"on":true}` or `{"on":false}` to `/signal` to change the simulated marker. This endpoint changes only its color. Use `/command` with `{"text":"come"}` to request a walk. The green marker cannot be selected as a destination in this mode. The `/sequence` endpoint accepts gestures only. For the straight corridor use `--target-x .55 --target-y .02` as in the demo.
 
